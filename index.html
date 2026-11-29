@@ -1,0 +1,2305 @@
+<!DOCTYPE html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sistem Informasi Jadwal Shift & Cuti — Decoupled GAS Web App</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            navy: { 800: '#1e293b', 900: '#0f172a', 950: '#090d16' },
+            gold: { 400: '#fbbf24', 500: '#f59e0b', 600: '#d97706' }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    th.sticky-col, td.sticky-col { position: sticky; left: 0; z-index: 10; }
+    @media print {
+      body * { visibility: hidden; }
+      #printableArea, #printableArea * { visibility: visible; }
+      #printableArea { position: absolute; left: 0; top: 0; width: 100%; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- 0. TOP CONNECTION BAR: STATUS KONEKSI GOOGLE APPS SCRIPT API          -->
+  <!-- ===================================================================== -->
+  <div class="bg-slate-900 text-slate-200 border-b border-slate-800 text-xs">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <span id="statusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+          <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+          <span id="statusText">Mode Simulasi Lokal (Demo)</span>
+        </span>
+        <span id="endpointPreview" class="text-slate-400 font-mono text-[11px] truncate max-w-[260px] sm:max-w-md">
+          Belum terhubung ke URL /exec Google Apps Script
+        </span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="bukaModalSetupGas()" class="inline-flex items-center gap-1.5 bg-navy-800 hover:bg-slate-700 text-gold-400 border border-gold-500/30 font-semibold px-3 py-1 rounded-lg transition cursor-pointer">
+          <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i>
+          <span>Konfigurasi & Kode Backend GAS</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 1. HEADER & BARIS ATAS: JADWAL HARI INI (3 BAR: PAGI, SORE, MALAM)    -->
+  <!-- ===================================================================== -->
+  <header class="bg-navy-900 text-white shadow-lg border-b-4 border-gold-500">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div class="flex items-center space-x-4">
+          <div class="bg-gold-500/20 border border-gold-500/40 p-3 rounded-xl text-gold-400 shrink-0">
+            <i data-lucide="shield-check" class="w-8 h-8"></i>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="bg-gold-500 text-navy-950 text-xs font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">Unit Operasional</span>
+              <span id="liveClock" class="text-xs text-slate-300 font-mono"></span>
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-white mt-1">Sistem Informasi Jadwal Shift</h1>
+            <p class="text-sm text-slate-300">Monitoring Jadwal Piket, Pengajuan Cuti & Pergantian Shift Darurat</p>
+          </div>
+        </div>
+        <div class="self-start md:self-center">
+          <span id="labelHariIni" class="inline-flex items-center gap-1.5 bg-navy-800 border border-slate-700 text-gold-400 text-xs font-semibold px-3.5 py-2 rounded-xl">
+            <i data-lucide="calendar" class="w-4 h-4"></i>
+            <span>Memuat tanggal...</span>
+          </span>
+        </div>
+      </div>
+
+      <!-- 3 Bar Jadwal Hari Ini -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6 pt-6 border-t border-slate-800">
+        <div class="bg-navy-800/90 border border-slate-700/80 rounded-xl p-4 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-700/60">
+            <div>
+              <p class="text-xs font-bold text-amber-400 uppercase tracking-wider">Shift Pagi (Hari Ini)</p>
+              <p class="text-[11px] text-slate-400">07:00 - 15:00 WIB</p>
+            </div>
+            <div class="p-2.5 bg-amber-500/10 text-amber-400 rounded-lg"><i data-lucide="sun" class="w-5 h-5"></i></div>
+          </div>
+          <ul id="todayPagi" class="space-y-1.5 text-sm text-slate-200"><li class="text-slate-400 text-xs italic">Memuat data...</li></ul>
+        </div>
+
+        <div class="bg-navy-800/90 border border-slate-700/80 rounded-xl p-4 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-700/60">
+            <div>
+              <p class="text-xs font-bold text-sky-400 uppercase tracking-wider">Shift Sore (Hari Ini)</p>
+              <p class="text-[11px] text-slate-400">15:00 - 23:00 WIB</p>
+            </div>
+            <div class="p-2.5 bg-sky-500/10 text-sky-400 rounded-lg"><i data-lucide="sunset" class="w-5 h-5"></i></div>
+          </div>
+          <ul id="todaySore" class="space-y-1.5 text-sm text-slate-200"><li class="text-slate-400 text-xs italic">Memuat data...</li></ul>
+        </div>
+
+        <div class="bg-navy-800/90 border border-slate-700/80 rounded-xl p-4 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-700/60">
+            <div>
+              <p class="text-xs font-bold text-indigo-400 uppercase tracking-wider">Shift Malam (Hari Ini)</p>
+              <p class="text-[11px] text-slate-400">23:00 - 07:00 WIB</p>
+            </div>
+            <div class="p-2.5 bg-indigo-500/10 text-indigo-400 rounded-lg"><i data-lucide="moon" class="w-5 h-5"></i></div>
+          </div>
+          <ul id="todayMalam" class="space-y-1.5 text-sm text-slate-200"><li class="text-slate-400 text-xs italic">Memuat data...</li></ul>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- 2. LINE PANJANG: BAR LOGIN & PANEL KONTROL KHUSUS ADMIN               -->
+  <!-- ===================================================================== -->
+  <div class="bg-navy-950 text-white border-b border-slate-800 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+      
+      <!-- Kiri: Login / Status Admin -->
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex items-center gap-2 text-gold-400 text-xs font-bold uppercase tracking-wider">
+          <i data-lucide="shield" class="w-4 h-4"></i>
+          <span>Akses Admin:</span>
+        </div>
+
+        <div id="loginBox" class="flex flex-wrap items-center gap-2">
+          <input type="text" id="adminUser" placeholder="Username (admin)" class="bg-navy-900 border border-slate-700 text-white text-xs rounded-lg px-3 py-1.5 w-36 focus:outline-none focus:border-gold-500">
+          <input type="password" id="adminPass" placeholder="Password (admin123)" onkeydown="if(event.key==='Enter') prosesLogin()" class="bg-navy-900 border border-slate-700 text-white text-xs rounded-lg px-3 py-1.5 w-40 focus:outline-none focus:border-gold-500">
+          <button id="btnLogin" onclick="prosesLogin()" class="bg-gold-500 hover:bg-gold-600 text-navy-950 text-xs font-bold px-3.5 py-1.5 rounded-lg transition cursor-pointer">
+            Login
+          </button>
+        </div>
+
+        <div id="loggedInBox" class="hidden items-center gap-2">
+          <span class="inline-flex items-center gap-1 bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 text-xs font-semibold px-2.5 py-1 rounded-lg">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+            Admin Aktif
+          </span>
+          <button onclick="prosesLogout()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium px-3 py-1 rounded-lg transition cursor-pointer">
+            Logout
+          </button>
+        </div>
+      </div>
+
+      <!-- Kanan: Tombol Fitur Khusus Admin -->
+      <div id="adminToolsBar" class="hidden flex-wrap items-center gap-2">
+        <input type="file" id="fileInput" accept=".xlsx" class="text-xs text-slate-300 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-gold-400 hover:file:bg-slate-700 cursor-pointer max-w-[205px]">
+        <button id="btnUpload" onclick="prosesUpload()" class="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition cursor-pointer">
+          <i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i>
+          <span>Upload XLSX</span>
+        </button>
+
+        <span class="text-slate-700 hidden sm:inline">|</span>
+
+        <button onclick="togglePanelAdmin('panelFormCuti')" class="inline-flex items-center gap-1 bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition cursor-pointer">
+          <i data-lucide="calendar-off" class="w-3.5 h-3.5"></i>
+          <span>Form Cuti / Izin</span>
+        </button>
+
+        <button onclick="togglePanelAdmin('panelGantiShift')" class="inline-flex items-center gap-1 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition cursor-pointer">
+          <i data-lucide="repeat" class="w-3.5 h-3.5"></i>
+          <span>Ganti Shift Darurat</span>
+        </button>
+
+        <button onclick="togglePanelAdmin('panelEditSisaCuti')" class="inline-flex items-center gap-1 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition cursor-pointer">
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+          <span>Edit Sisa Cuti</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- PANEL SLIDE-DOWN KHUSUS ADMIN                                       -->
+    <!-- =================================================================== -->
+    <div id="adminPanelsWrapper" class="hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-5 pt-2 border-t border-slate-800/80">
+      
+      <!-- A. FORM PENGAJUAN CUTI & IZIN -->
+      <div id="panelFormCuti" class="hidden bg-navy-900 border border-purple-500/40 rounded-xl p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-800">
+          <h3 class="text-sm font-bold text-purple-300 flex items-center gap-2">
+            <i data-lucide="file-plus-2" class="w-4 h-4"></i>
+            <span>Form Pengajuan Cuti Tahunan / Izin (Tersimpan ke "Cuti [Tahun]" & Overlay Otomatis)</span>
+          </h3>
+          <button onclick="tutupSemuaPanelAdmin()" class="text-slate-400 hover:text-white text-xs cursor-pointer">Tutup ✕</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+          <div>
+            <label class="block text-[11px] text-slate-400 uppercase font-semibold mb-1">Tanggal, Bulan, Tahun</label>
+            <input type="date" id="cutiTanggal" onchange="sinkronNamaDariTanggal(this.value, ['cutiNama', 'cutiPengganti'])" class="w-full bg-slate-50 border border-slate-300 text-slate-800 text-xs font-medium rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer">
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 uppercase font-semibold mb-1">Nama Personel (Cuti/Izin)</label>
+            <select id="cutiNama" class="w-full bg-navy-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-purple-400">
+              <option value="">-- Pilih Nama dari Jadwal --</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 uppercase font-semibold mb-1">Personel Pengganti</label>
+            <select id="cutiPengganti" class="w-full bg-navy-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-purple-400">
+              <option value="">-- Tanpa Pengganti / Pilih --</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 uppercase font-semibold mb-1">Keperluan</label>
+            <select id="cutiKeperluan" class="w-full bg-navy-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-purple-400">
+              <option value="Cuti Tahunan">Cuti Tahunan</option>
+              <option value="Izin">Izin</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 uppercase font-semibold mb-1">Keterangan</label>
+            <input type="text" id="cutiKeterangan" placeholder="Alasan cuti/izin..." class="w-full bg-navy-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-purple-400">
+          </div>
+          <div>
+            <button id="btnSimpanCuti" onclick="submitFormCuti()" class="w-full bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold py-2 px-4 rounded-xl transition cursor-pointer">
+              Simpan Data Cuti
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- B. FORM PERGANTIAN SHIFT DARURAT -->
+      <div id="panelGantiShift" class="hidden bg-navy-900 border border-amber-500/40 rounded-xl p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-800">
+          <h3 class="text-sm font-bold text-amber-400 flex items-center gap-2">
+            <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+            <span>Form Pergantian Shift Darurat (Tersimpan ke "Pergantian Shift [Bulan Tahun]" & Overlay Otomatis)</span>
+          </h3>
+          <button onclick="tutupSemuaPanelAdmin()" class="text-slate-400 hover:text-white text-xs cursor-pointer">Tutup ✕</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+          <div>
+            <label class="block text-[11px] text-slate-400 uppercase font-semibold mb-1">Tanggal, Bulan, Tahun</label>
+            <input type="date" id="gantiTanggal" onchange="sinkronNamaDariTanggal(this.value, ['gantiPersonelAwal', 'gantiPersonelPengganti'])" class="w-full bg-slate-50 border border-slate-300 text-slate-800 text-xs font-medium rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer">
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 uppercase font-semibold mb-1">Personel Awal (Diganti)</label>
+            <select id="gantiPersonelAwal" class="w-full bg-navy-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-amber-400"></select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 uppercase font-semibold mb-1">Personel Pengganti</label>
+            <select id="gantiPersonelPengganti" class="w-full bg-navy-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-amber-400"></select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 uppercase font-semibold mb-1">Shift Jaga</label>
+            <select id="gantiShiftJenis" class="w-full bg-navy-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-amber-400">
+              <option value="Pagi">Pagi</option>
+              <option value="Sore">Sore</option>
+              <option value="Malam">Malam</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 uppercase font-semibold mb-1">Catatan Pergantian Shift</label>
+            <input type="text" id="gantiCatatan" placeholder="Alasan darurat..." class="w-full bg-navy-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-amber-400">
+          </div>
+          <div>
+            <button id="btnSimpanGantiShift" onclick="submitGantiShift()" class="w-full bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold py-2 px-4 rounded-xl transition cursor-pointer">
+              Simpan Perubahan
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- C. FORM EDIT SISA CUTI TAHUNAN LANGSUNG OLEH ADMIN -->
+      <div id="panelEditSisaCuti" class="hidden bg-navy-900 border border-sky-500/40 rounded-xl p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-800">
+          <h3 class="text-sm font-bold text-sky-400 flex items-center gap-2">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+            <span>Pengaturan & Edit Sisa Cuti Tahunan Personel (Langsung oleh Admin)</span>
+          </h3>
+          <button onclick="tutupSemuaPanelAdmin()" class="text-slate-400 hover:text-white text-xs cursor-pointer">Tutup ✕</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          <div>
+            <label class="block text-[11px] text-slate-400 uppercase font-semibold mb-1">Tahun Cuti</label>
+            <select id="editCutiTahun" class="w-full bg-navy-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-sky-400"></select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 uppercase font-semibold mb-1">Nama Personel</label>
+            <select id="editCutiNama" class="w-full bg-navy-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-sky-400"></select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 uppercase font-semibold mb-1">Sisa Cuti Baru (Hari)</label>
+            <input type="number" id="editCutiSisaBaru" min="0" max="60" value="12" class="w-full bg-navy-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-sky-400">
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 uppercase font-semibold mb-1">Catatan Penyesuaian</label>
+            <input type="text" id="editCutiCatatan" placeholder="Contoh: Penyesuaian saldo cuti" class="w-full bg-navy-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-sky-400">
+          </div>
+          <div>
+            <button id="btnSimpanEditCuti" onclick="submitEditSisaCuti()" class="w-full bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold py-2 px-4 rounded-xl transition cursor-pointer">
+              Update Sisa Cuti
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- KONTEN UTAMA -->
+  <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+
+    <!-- =================================================================== -->
+    <!-- 3. BAGIAN TENGAH: PENCARIAN JADWAL TANGGAL, BULAN, TAHUN TERTENTU   -->
+    <!-- =================================================================== -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100">
+        <div>
+          <h2 class="text-lg font-bold text-navy-900 flex items-center gap-2">
+            <i data-lucide="search" class="w-5 h-5 text-gold-600"></i>
+            <span>Pencarian Jadwal Berdasarkan Tanggal</span>
+          </h2>
+          <p class="text-xs text-slate-500 mt-0.5">Pilih tanggal, bulan, dan tahun untuk melihat personel yang bertugas.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <input type="date" id="inputCariTanggal" class="bg-slate-50 border border-slate-300 text-slate-800 text-sm font-medium rounded-xl px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-navy-900 cursor-pointer">
+          <button onclick="cariJadwalTanggal()" class="inline-flex items-center gap-1.5 bg-navy-900 hover:bg-navy-800 text-white text-sm font-semibold px-4 py-2 rounded-xl transition cursor-pointer">
+            <i data-lucide="search" class="w-4 h-4 text-gold-400"></i>
+            <span>Cari</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-5">
+        <div class="bg-amber-50/60 border border-amber-200/80 rounded-xl p-4">
+          <div class="flex items-center justify-between mb-3 pb-2 border-b border-amber-200/60">
+            <span class="text-xs font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1.5"><i data-lucide="sun" class="w-4 h-4 text-amber-600"></i> Shift Pagi</span>
+            <span class="text-[11px] font-medium text-amber-700">07:00 - 15:00</span>
+          </div>
+          <ul id="searchPagi" class="space-y-1.5 text-sm text-slate-800"><li class="text-slate-400 text-xs italic">Memuat data...</li></ul>
+        </div>
+
+        <div class="bg-sky-50/60 border border-sky-200/80 rounded-xl p-4">
+          <div class="flex items-center justify-between mb-3 pb-2 border-b border-sky-200/60">
+            <span class="text-xs font-bold text-sky-800 uppercase tracking-wider flex items-center gap-1.5"><i data-lucide="sunset" class="w-4 h-4 text-sky-600"></i> Shift Sore</span>
+            <span class="text-[11px] font-medium text-sky-700">15:00 - 23:00</span>
+          </div>
+          <ul id="searchSore" class="space-y-1.5 text-sm text-slate-800"><li class="text-slate-400 text-xs italic">Memuat data...</li></ul>
+        </div>
+
+        <div class="bg-indigo-50/60 border border-indigo-200/80 rounded-xl p-4">
+          <div class="flex items-center justify-between mb-3 pb-2 border-b border-indigo-200/60">
+            <span class="text-xs font-bold text-indigo-900 uppercase tracking-wider flex items-center gap-1.5"><i data-lucide="moon" class="w-4 h-4 text-indigo-600"></i> Shift Malam</span>
+            <span class="text-[11px] font-medium text-indigo-700">23:00 - 07:00</span>
+          </div>
+          <ul id="searchMalam" class="space-y-1.5 text-sm text-slate-800"><li class="text-slate-400 text-xs italic">Memuat data...</li></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 4. JADWAL KESELURUHAN BULANAN, KETERANGAN & DOWNLOAD PDF            -->
+    <!-- =================================================================== -->
+    <section id="printableArea" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+      <div class="p-5 sm:p-6 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-bold text-navy-900 flex items-center gap-2">
+            <i data-lucide="calendar-days" class="w-5 h-5 text-gold-600"></i>
+            <span id="judulJadwalKeseluruhan">Jadwal Piket Keseluruhan Bulanan</span>
+          </h2>
+          <p class="text-xs text-slate-500 mt-0.5">Matriks jadwal bulanan beserta catatan keterangan cuti/izin dan pergantian shift darurat.</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="relative">
+            <select id="pilihBulanTabel" onchange="loadJadwalKeseluruhan()" class="appearance-none bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl px-3.5 py-2 pr-8 focus:outline-none focus:ring-2 focus:ring-navy-900 cursor-pointer"></select>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-500 absolute right-2.5 top-2.5 pointer-events-none"></i>
+          </div>
+
+          <div class="relative">
+            <select id="pilihTahunTabel" onchange="loadJadwalKeseluruhan()" class="appearance-none bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl px-3.5 py-2 pr-8 focus:outline-none focus:ring-2 focus:ring-navy-900 cursor-pointer"></select>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-500 absolute right-2.5 top-2.5 pointer-events-none"></i>
+          </div>
+
+          <button id="btnDownloadPdf" onclick="downloadJadwalPdf()" disabled class="disabled:opacity-50 inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition cursor-pointer">
+            <i data-lucide="file-down" class="w-4 h-4"></i>
+            <span>Download PDF + Keterangan</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Tabel Matriks -->
+      <div class="overflow-x-auto max-h-[440px]">
+        <table id="tabelKeseluruhan" class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-100 border-b border-slate-200 text-slate-600 font-bold uppercase">
+              <th class="py-3.5 px-4">Memuat jadwal...</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+
+      <!-- Bagian Data Keterangan -->
+      <div class="bg-slate-50/80 border-t border-slate-200 p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div>
+          <h3 class="text-xs font-bold text-navy-900 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+            <i data-lucide="file-text" class="w-4 h-4 text-purple-600"></i>
+            <span id="judulKetCuti">Keterangan Cuti & Izin</span>
+          </h3>
+          <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-100 text-slate-600 font-semibold">
+                <tr>
+                  <th class="py-2 px-3">Hari & Tanggal</th>
+                  <th class="py-2 px-3">Nama</th>
+                  <th class="py-2 px-3">Pengganti</th>
+                  <th class="py-2 px-3">Keperluan</th>
+                  <th class="py-2 px-3">Keterangan</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyKetCuti" class="divide-y divide-slate-100">
+                <tr><td colspan="5" class="py-3 px-3 text-slate-400 text-center">Belum ada data</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="text-xs font-bold text-navy-900 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+            <i data-lucide="repeat" class="w-4 h-4 text-amber-600"></i>
+            <span id="judulKetGantiShift">Catatan Pergantian Shift Darurat</span>
+          </h3>
+          <div class="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-100 text-slate-600 font-semibold">
+                <tr>
+                  <th class="py-2 px-3">Hari & Tanggal</th>
+                  <th class="py-2 px-3">Diganti &rarr; Pengganti</th>
+                  <th class="py-2 px-3">Shift</th>
+                  <th class="py-2 px-3">Catatan</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyKetGantiShift" class="divide-y divide-slate-100">
+                <tr><td colspan="4" class="py-3 px-3 text-slate-400 text-center">Belum ada data</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 5. REKAP SHIFT (PAGI, SORE, MALAM, LIBUR) PER ORANG                 -->
+    <!-- =================================================================== -->
+    <section class="space-y-4">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-bold text-navy-900 flex items-center gap-2">
+            <i data-lucide="users" class="w-5 h-5 text-gold-600"></i>
+            <span>Rekapitulasi Shift & Libur Per Personel</span>
+          </h2>
+          <p class="text-xs text-slate-500 mt-0.5">Rincian jumlah shift Pagi, Sore, Malam, dan hari Libur per orang setiap bulan.</p>
+        </div>
+
+        <div class="flex items-center gap-2.5">
+          <div class="relative">
+            <select id="pilihBulanRekap" onchange="loadRekapDanGrafik()" class="appearance-none bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl px-3.5 py-2 pr-8 focus:outline-none focus:ring-2 focus:ring-navy-900 cursor-pointer"></select>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-500 absolute right-2.5 top-2.5 pointer-events-none"></i>
+          </div>
+          <div class="relative">
+            <select id="pilihTahunRekap" onchange="loadRekapDanGrafik()" class="appearance-none bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl px-3.5 py-2 pr-8 focus:outline-none focus:ring-2 focus:ring-navy-900 cursor-pointer"></select>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-500 absolute right-2.5 top-2.5 pointer-events-none"></i>
+          </div>
+        </div>
+      </div>
+
+      <div id="personnelSummaryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="col-span-full bg-white rounded-2xl p-6 text-center text-xs text-slate-400 border border-slate-200">Memuat data rekapitulasi...</div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 6. REKAP AKUMULASI JAM KERJA, CUTI TERPAKAI, SISA CUTI & GRAFIK     -->
+    <!-- =================================================================== -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6">
+      <div class="mb-5 pb-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-bold text-navy-900 flex items-center gap-2">
+            <i data-lucide="bar-chart-3" class="w-5 h-5 text-gold-600"></i>
+            <span>Akumulasi Jam Kerja, Cuti Tahunan & Grafik</span>
+          </h2>
+          <p class="text-xs text-slate-500 mt-0.5">Rekapitulasi jam kerja bulanan beserta status pemakaian & sisa cuti tahunan (kuota dasar 12 hari/tahun).</p>
+        </div>
+        <span id="badgeTahunCuti" class="bg-purple-50 text-purple-700 border border-purple-200 text-xs font-bold px-3 py-1 rounded-full self-start sm:self-center">
+          Periode Kuota Cuti: 2026
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        <!-- Tabel Akumulasi Kerja + Cuti Terpakai & Sisa Cuti -->
+        <div class="lg:col-span-6 overflow-x-auto rounded-xl border border-slate-200">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-navy-900 text-white uppercase tracking-wider">
+                <th class="py-3 px-3">Nama Personel</th>
+                <th class="py-3 px-2 text-center">Masuk</th>
+                <th class="py-3 px-2 text-center">Total Jam</th>
+                <th class="py-3 px-2 text-center bg-purple-950/70">Cuti Terpakai</th>
+                <th class="py-3 px-3 text-center bg-emerald-950/70">Sisa Cuti</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyJamKerja" class="divide-y divide-slate-100">
+              <tr><td colspan="5" class="py-6 text-center text-slate-400">Memuat data akumulasi...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Grafik Chart.js -->
+        <div class="lg:col-span-6 bg-slate-50/70 border border-slate-200/80 rounded-xl p-4">
+          <canvas id="chartJamKerja" height="165"></canvas>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="bg-white border-t border-slate-200 mt-auto">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
+      <p>&copy; 2026 Sistem Informasi Manajemen Jadwal Piket & Cuti.</p>
+      <p class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span><span>Arsitektur Decoupled Frontend + Google Apps Script REST API</span></p>
+    </div>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL KONFIGURASI BACKEND GAS & SALIN KODE API (Code.gs)              -->
+  <!-- ===================================================================== -->
+  <div id="modalSetupGas" class="fixed inset-0 z-50 hidden bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="bg-navy-900 text-white px-6 py-4 flex items-center justify-between border-b-2 border-gold-500">
+        <div class="flex items-center gap-2.5">
+          <i data-lucide="server-cog" class="w-5 h-5 text-gold-400"></i>
+          <h3 class="font-bold text-base">Integrasi Backend Google Apps Script (JSON API)</h3>
+        </div>
+        <button onclick="tutupModalSetupGas()" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+      </div>
+
+      <div class="p-6 overflow-y-auto space-y-5 text-xs text-slate-700">
+        <!-- Input URL Web App -->
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+          <label class="block font-bold text-navy-900 text-sm">1. Masukkan URL Web App Google Apps Script (`/exec`)</label>
+          <p class="text-slate-500 leading-relaxed">
+            Deploy proyek Apps Script Anda sebagai <strong>Web App</strong> (<code class="bg-slate-200 px-1.5 py-0.5 rounded">Execute as: Me</code>, <code class="bg-slate-200 px-1.5 py-0.5 rounded">Who has access: Anyone</code>), lalu tempel URL berakhiran <code class="bg-slate-200 px-1.5 py-0.5 rounded">/exec</code> di bawah ini. Kosongkan jika ingin memakai <strong>Mode Simulasi Lokal</strong>.
+          </p>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input type="url" id="inputGasUrl" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="flex-1 bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 font-mono text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-navy-900">
+            <button onclick="simpanKonfigurasiGas()" class="bg-navy-900 hover:bg-navy-800 text-gold-400 font-bold px-4 py-2.5 rounded-xl transition cursor-pointer shrink-0">
+              Simpan & Hubungkan
+            </button>
+            <button onclick="resetKeModeDemo()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold px-3.5 py-2.5 rounded-xl transition cursor-pointer shrink-0">
+              Pakai Mode Demo
+            </button>
+          </div>
+        </div>
+
+        <!-- Kode Backend Code.gs Siap Paste -->
+        <div class="space-y-2.5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h4 class="font-bold text-navy-900 text-sm">2. Kode Backend `Code.gs` (Sudah Diadaptasi ke `doGet` & `doPost` JSON API)</h4>
+              <p class="text-slate-500">Salin seluruh kode berikut dan tempel ke file <code class="bg-slate-100 px-1 rounded">Code.gs</code> di Google Apps Script Anda menggantikan <code class="bg-slate-100 px-1 rounded">HtmlService</code>.</p>
+            </div>
+            <button onclick="salinKodeBackendGas()" class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3.5 py-2 rounded-xl transition cursor-pointer shrink-0 self-start">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+              <span>Salin Kode `Code.gs`</span>
+            </button>
+          </div>
+          <textarea id="textareaKodeGas" readonly rows="12" class="w-full bg-navy-950 text-emerald-300 font-mono text-[11px] p-4 rounded-xl border border-slate-800 focus:outline-none leading-relaxed"></textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toastNotification" class="fixed bottom-5 right-5 z-50 hidden bg-navy-900 text-white border-l-4 border-gold-500 px-4 py-3 rounded-xl shadow-xl text-xs sm:text-sm flex items-center gap-2.5 max-w-md">
+    <i data-lucide="info" class="w-4 h-4 text-gold-400 shrink-0"></i>
+    <span id="toastMessage">Pesan notifikasi</span>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SCRIPT UTAMA (API ADAPTER + SIMULASI LOKAL + RENDER UI)               -->
+  <!-- ===================================================================== -->
+  <script>
+    const NAMA_BULAN = [
+      "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+      "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+    ];
+    const NAMA_HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+    const STORAGE_KEY_URL = 'GAS_WEB_APP_EXEC_URL';
+    const STORAGE_KEY_DEMO_DB = 'SHIFT_APP_DEMO_DB_V1';
+
+    let chartInstance = null;
+    let cacheBulan = {};
+    let daftarPersonelGlobal = [];
+    let infoHariIniGlobal = { tgl: '', bulan: '', tahun: '', key: '' };
+
+    // =========================================================================
+    // KODE BACKEND APPS SCRIPT (Code.gs) UNTUK DISALIN USER
+    // =========================================================================
+    const KODE_BACKEND_GAS = `// ============================================================================
+// SISTEM INFORMASI JADWAL SHIFT & CUTI — BACKEND GOOGLE APPS SCRIPT
+// Versi: 1.0.0 — 2026-11-29
+// Cara pakai: lihat PANDUAN-APPS-SCRIPT.md (satu folder dengan file ini).
+//
+// Arsitektur data (semua di Google Drive, di dalam satu folder):
+//   - Spreadsheet "November 2026", "Desember 2026", dst = matriks jadwal bulanan
+//     (dibuat otomatis saat admin mengunggah file XLSX "Bulan Tahun.xlsx").
+//     Baris pertama berisi tanggal 1..31, kolom nama berisi nama personel,
+//     isi sel: Pagi / Sore / Malam / Libur.
+//   - Spreadsheet "Cuti 2026", "Cuti 2027", dst = catatan cuti & izin per tahun.
+//   - Spreadsheet "Pergantian Shift November 2026", dst = catatan ganti shift.
+//   - Spreadsheet "Kuota Cuti" = kuota awal cuti tahunan per personel.
+// ============================================================================
+// KONFIGURASI
+// Nilai di bawah ini bisa ditimpa tanpa mengedit kode, lewat menu
+// Project Settings > Script Properties di editor Apps Script:
+//   FOLDER_ID   : ID folder Drive tempat semua file data disimpan.
+//   ADMIN_USER  : username admin.
+//   ADMIN_PASS  : password admin — GANTI password default "admin123"!
+// Nilai di Script Properties selalu menang atas nilai di bawah ini.
+// ============================================================================
+var CONFIG = {
+  FOLDER_ID: '1iwJKsD8UZTpuZAz6vInv8oEautlve2s6',
+  ADMIN_USER: 'admin',
+  ADMIN_PASS: 'Maulana29101990',
+  KUOTA_CUTI_DEFAULT: 12
+};
+
+var JAM_SHIFT = { pagi: 8, sore: 8, malam: 8, libur: 0, cuti: 0, izin: 0 };
+var NAMA_BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+var NAMA_HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+// ============================================================================
+// KONFIGURASI & UTIL DASAR
+// ============================================================================
+function getConfigValue_(key) {
+  try {
+    var v = PropertiesService.getScriptProperties().getProperty(key);
+    if (v !== null && v !== undefined && String(v).trim() !== '') return String(v).trim();
+  } catch (e) { /* Script Properties tidak tersedia — pakai CONFIG */ }
+  return CONFIG[key];
+}
+
+function jsonResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ============================================================================
+// ENDPOINT GET: ?action=getJadwalBulan&bulanTahun=November%202026
+// Tanpa action = ping (cek API hidup).
+// ============================================================================
+function doGet(e) {
+  try {
+    var action = (e && e.parameter && e.parameter.action) ? e.parameter.action : 'ping';
+    if (action === 'getJadwalBulan') {
+      var bulanTahun = e.parameter.bulanTahun || '';
+      return jsonResponse(getJadwalBulan(bulanTahun));
+    }
+    return jsonResponse({ success: true, message: 'GAS Shift API Active', timestamp: new Date().toISOString() });
+  } catch (err) {
+    return jsonResponse({ success: false, message: err.toString() });
+  }
+}
+
+// ============================================================================
+// ENDPOINT POST: body JSON dikirim dengan Content-Type text/plain (bebas CORS).
+// Aksi: loginAdmin, uploadFileXlsx, simpanPengajuanCuti, simpanPergantianShift,
+//       updateSisaCutiAdmin, generatePdfJadwalBulanan.
+// ============================================================================
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+    var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var action = body.action;
+
+    if (action === 'loginAdmin') {
+      return jsonResponse(loginAdmin(body.username, body.password));
+    }
+    if (action === 'uploadFileXlsx') {
+      return jsonResponse(uploadFileXlsx(body.base64Data, body.fileName));
+    }
+    if (action === 'simpanPengajuanCuti') {
+      return jsonResponse(simpanPengajuanCuti(body.payload || {}));
+    }
+    if (action === 'simpanPergantianShift') {
+      return jsonResponse(simpanPergantianShift(body.payload || {}));
+    }
+    if (action === 'updateSisaCutiAdmin') {
+      return jsonResponse(updateSisaCutiAdmin(body.payload || {}));
+    }
+    if (action === 'generatePdfJadwalBulanan') {
+      return jsonResponse(generatePdfJadwalBulanan(body.bulanTahun || ''));
+    }
+    return jsonResponse({ success: false, message: 'Action tidak dikenali: ' + action });
+  } catch (err) {
+    return jsonResponse({ success: false, message: 'Server Error: ' + err.toString() });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ============================================================================
+// LOGIN ADMIN
+// Catatan keamanan (jujur): login ini dicek di server, tapi semua aksi admin
+// lain di API ini tidak meminta token — perlindungannya adalah (1) panel admin
+// di halaman hanya muncul setelah login, dan (2) URL /exec tidak disebar.
+// Jangan bagikan URL /exec ke sembarang orang, dan ganti password default.
+// ============================================================================
+function loginAdmin(username, password) {
+  var userOk = String(username || '').trim() === String(getConfigValue_('ADMIN_USER')).trim();
+  var passOk = String(password || '').trim() === String(getConfigValue_('ADMIN_PASS')).trim();
+  if (userOk && passOk) {
+    return { success: true, token: 'admin-' + Utilities.getUuid() };
+  }
+  return { success: false, message: 'Username atau Password Admin salah!' };
+}
+
+// ============================================================================
+// HELPER TANGGAL (format Indonesia)
+// ============================================================================
+function formatTanggalIndonesiaLengkap(isoDateStr) {
+  var parts = String(isoDateStr || '').split('-');
+  var tahun = parseInt(parts[0], 10);
+  var bulanIdx = parseInt(parts[1], 10) - 1;
+  var tgl = parseInt(parts[2], 10);
+  var dateObj = new Date(tahun, bulanIdx, tgl);
+  var hariNama = NAMA_HARI_ID[dateObj.getDay()];
+  var bulanNama = NAMA_BULAN_ID[bulanIdx];
+  return {
+    tanggalLengkap: hariNama + ', ' + tgl + ' ' + bulanNama + ' ' + tahun,
+    tahunStr: String(tahun),
+    bulanNama: bulanNama,
+    tglStr: String(tgl),
+    bulanTahun: bulanNama + ' ' + tahun
+  };
+}
+
+// Ambil angka tanggal dari string seperti "Rabu, 18 November 2026" -> "18".
+function ekstrakAngkaTanggalDariString(str) {
+  var m = String(str || '').match(/(\d{1,2})/);
+  return m ? String(parseInt(m[1], 10)) : '';
+}
+
+// "November 2026" -> { bulanNama, bulanIdx (0-11), tahun, daysInMonth }.
+function parseBulanTahun_(bulanTahun) {
+  var parts = String(bulanTahun || '').trim().split(/\s+/);
+  var bulanNama = parts[0] || '';
+  var tahun = parseInt(parts[1], 10) || new Date().getFullYear();
+  var bulanIdx = NAMA_BULAN_ID.indexOf(bulanNama);
+  if (bulanIdx < 0) bulanIdx = new Date().getMonth();
+  var daysInMonth = new Date(tahun, bulanIdx + 1, 0).getDate();
+  return { bulanNama: NAMA_BULAN_ID[bulanIdx], bulanIdx: bulanIdx, tahun: tahun, daysInMonth: daysInMonth };
+}
+
+function normalisasiShift_(nilai) {
+  var s = String(nilai === null || nilai === undefined ? '' : nilai).trim().toLowerCase();
+  if (s === 'pagi' || s === 'p' || s === 'pagi (07:00-15:00)') return 'Pagi';
+  if (s === 'sore' || s === 's' || s === 'sore (15:00-23:00)') return 'Sore';
+  if (s === 'malam' || s === 'm' || s === 'malam (23:00-07:00)') return 'Malam';
+  if (s === 'libur' || s === 'l' || s === 'off' || s === '') return 'Libur';
+  if (s === 'cuti') return 'Cuti';
+  if (s === 'izin' || s === 'ijin') return 'Izin';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+// ============================================================================
+// HELPER DRIVE & SPREADSHEET
+// ============================================================================
+function getFolder_() {
+  var folderId = String(getConfigValue_('FOLDER_ID') || '').trim();
+  if (!folderId) {
+    var folder = DriveApp.createFolder('Sistem Jadwal Shift');
+    return { folder: folder, dibuatBaru: true, id: folder.getId() };
+  }
+  try {
+    return { folder: DriveApp.getFolderById(folderId), dibuatBaru: false, id: folderId };
+  } catch (e) {
+    throw new Error('Folder Drive tidak ditemukan (FOLDER_ID: ' + folderId + '). Periksa ID folder di Script Properties / CONFIG.');
+  }
+}
+
+function findSpreadsheetByName_(folder, name) {
+  var files = folder.getFilesByName(name);
+  while (files.hasNext()) {
+    var f = files.next();
+    if (f.getMimeType() === MimeType.GOOGLE_SHEETS) return SpreadsheetApp.openById(f.getId());
+  }
+  return null;
+}
+
+function getOrCreateSpreadsheet_(folder, name, headers) {
+  var ss = findSpreadsheetByName_(folder, name);
+  if (ss) return ss;
+  ss = SpreadsheetApp.create(name);
+  var file = DriveApp.getFileById(ss.getId());
+  folder.addFile(file);
+  DriveApp.getRootFolder().removeFile(file);
+  var sheet = ss.getSheets()[0];
+  if (headers && headers.length) sheet.appendRow(headers);
+  return ss;
+}
+
+function getOrCreateSheet_(ss, sheetName, headers) {
+  var sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+    if (headers && headers.length) sheet.appendRow(headers);
+  }
+  return sheet;
+}
+
+function readSheetRows_(sheet) {
+  var values = sheet.getDataRange().getValues();
+  if (!values || values.length < 2) return [];
+  var headers = values[0].map(function (h) { return String(h || '').trim(); });
+  var rows = [];
+  for (var i = 1; i < values.length; i++) {
+    var row = {};
+    var kosong = true;
+    for (var j = 0; j < headers.length; j++) {
+      row[headers[j]] = values[i][j];
+      if (values[i][j] !== '' && values[i][j] !== null) kosong = false;
+    }
+    if (!kosong) rows.push(row);
+  }
+  return rows;
+}
+
+// ============================================================================
+// BACA MATRIKS JADWAL BULANAN DARI SHEET
+// Tata letak yang dikenali (fleksibel terhadap posisi kolom):
+//   - Baris header = baris pertama yang berisi minimal 5 angka tanggal (1..31).
+//   - Kolom nama = kolom berjudul Nama/Personel/Name, kalau tidak ada = kolom A.
+//   - Kolom tanggal = kolom yang judulnya angka 1..31.
+//   - Baris di bawah header yang namanya tidak kosong = satu personel.
+// ============================================================================
+function parseMatrixSheet_(sheet) {
+  var values = sheet.getDataRange().getValues();
+  var headerRowIdx = -1;
+  var header = null;
+  for (var r = 0; r < values.length; r++) {
+    var angka = 0;
+    for (var c = 0; c < values[r].length; c++) {
+      var n = parseInt(values[r][c], 10);
+      if (!isNaN(n) && n >= 1 && n <= 31) angka++;
+    }
+    if (angka >= 5) { headerRowIdx = r; header = values[r]; break; }
+  }
+  if (headerRowIdx < 0) return { daftarNama: [], mapJadwal: {} };
+
+  var nameCol = 0;
+  for (var c2 = 0; c2 < header.length; c2++) {
+    var h = String(header[c2] || '').trim().toLowerCase();
+    if (h === 'nama' || h === 'personel' || h === 'name' || h === 'nama personel') { nameCol = c2; break; }
+  }
+  var dateCols = {};
+  for (var c3 = 0; c3 < header.length; c3++) {
+    var d = parseInt(header[c3], 10);
+    if (!isNaN(d) && d >= 1 && d <= 31) dateCols[c3] = String(d);
+  }
+
+  var daftarNama = [];
+  var mapJadwal = {};
+  for (var r2 = headerRowIdx + 1; r2 < values.length; r2++) {
+    var nama = String(values[r2][nameCol] || '').trim();
+    if (!nama) continue;
+    daftarNama.push(nama);
+    mapJadwal[nama] = {};
+    for (var colIdx in dateCols) {
+      mapJadwal[nama][dateCols[colIdx]] = normalisasiShift_(values[r2][colIdx]);
+    }
+  }
+  return { daftarNama: daftarNama, mapJadwal: mapJadwal };
+}
+
+function getKuotaAwal_(folder, tahun, nama) {
+  var ss = findSpreadsheetByName_(folder, 'Kuota Cuti');
+  if (!ss) return CONFIG.KUOTA_CUTI_DEFAULT;
+  var rows = readSheetRows_(ss.getSheets()[0]);
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i]['Tahun']) === String(tahun) && String(rows[i]['Nama']).trim() === String(nama).trim()) {
+      var k = parseInt(rows[i]['Kuota Awal'], 10);
+      if (!isNaN(k)) return k;
+    }
+  }
+  return CONFIG.KUOTA_CUTI_DEFAULT;
+}
+
+function setKuotaAwal_(folder, tahun, nama, kuotaAwal) {
+  var ss = getOrCreateSpreadsheet_(folder, 'Kuota Cuti', ['Tahun', 'Nama', 'Kuota Awal']);
+  var sheet = ss.getSheets()[0];
+  var rows = readSheetRows_(sheet);
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i]['Tahun']) === String(tahun) && String(rows[i]['Nama']).trim() === String(nama).trim()) {
+      sheet.getRange(i + 2, 3).setValue(kuotaAwal);
+      return;
+    }
+  }
+  sheet.appendRow([String(tahun), nama, kuotaAwal]);
+}
+
+function getCutiRows_(folder, tahun) {
+  var ss = findSpreadsheetByName_(folder, 'Cuti ' + tahun);
+  if (!ss) return [];
+  return readSheetRows_(ss.getSheets()[0]);
+}
+
+function getShiftSwapRows_(folder, bulanTahun) {
+  var ss = findSpreadsheetByName_(folder, 'Pergantian Shift ' + bulanTahun);
+  if (!ss) return [];
+  return readSheetRows_(ss.getSheets()[0]);
+}
+
+// Hitung rekap cuti satu orang dalam satu tahun: terpakai, kuota, sisa.
+// Dipakai getJadwalBulan dan updateSisaCutiAdmin supaya rumusnya satu tempat.
+function hitungDanSinkronRekapCuti(folder, tahun, nama) {
+  var cutiRows = getCutiRows_(folder, tahun);
+  var terpakai = 0;
+  for (var i = 0; i < cutiRows.length; i++) {
+    if (String(cutiRows[i]['Nama']).trim() === String(nama).trim() && cutiRows[i]['Keperluan'] === 'Cuti Tahunan') terpakai++;
+  }
+  var kuotaAwal = getKuotaAwal_(folder, tahun, nama);
+  return { terpakai: terpakai, kuota: kuotaAwal, sisa: Math.max(0, kuotaAwal - terpakai) };
+}
+
+// ============================================================================
+// AMBIL JADWAL SATU BULAN (dipakai halaman utama, pencarian, tabel, rekap)
+// Kembalikan bentuk yang persis sama dengan yang diharapkan frontend.
+// ============================================================================
+function getJadwalBulan(bulanTahun) {
+  var info = parseBulanTahun_(bulanTahun);
+  var bt = info.bulanNama + ' ' + info.tahun;
+  var folderInfo = getFolder_();
+  var folder = folderInfo.folder;
+
+  var monthSs = findSpreadsheetByName_(folder, bt);
+  if (!monthSs) {
+    return { success: false, message: 'Jadwal ' + bt + ' belum diunggah. Upload file XLSX "' + bt + '.xlsx" lewat tombol Upload XLSX (login admin dulu).' };
+  }
+  var parsed = parseMatrixSheet_(monthSs.getSheets()[0]);
+  var daftarNama = parsed.daftarNama;
+  var mapJadwal = parsed.mapJadwal;
+  if (!daftarNama.length) {
+    return { success: false, message: 'File jadwal ' + bt + ' ditemukan tapi tidak ada data personel. Periksa isi sheet-nya (baris tanggal 1..31 dan kolom nama).' };
+  }
+
+  // Lengkapi tanggal yang kosong dengan Libur.
+  var headers = [];
+  for (var d = 1; d <= info.daysInMonth; d++) headers.push(String(d));
+  daftarNama.forEach(function (nama) {
+    headers.forEach(function (tgl) {
+      if (!mapJadwal[nama][tgl]) mapJadwal[nama][tgl] = 'Libur';
+    });
+  });
+
+  // Overlay cuti & izin bulan ini (pengganti mengambil shift yang ditinggalkan).
+  var cutiRows = getCutiRows_(folder, info.tahun);
+  var listCutiBulanIni = cutiRows.filter(function (c) { return String(c['BulanTahun']) === bt; });
+  listCutiBulanIni.forEach(function (c) {
+    var tgl = String(c['TglAngka'] || ekstrakAngkaTanggalDariString(c['Tanggal']));
+    if (!tgl || !mapJadwal[c['Nama']]) return;
+    var shiftAsli = mapJadwal[c['Nama']][tgl] || '';
+    mapJadwal[c['Nama']][tgl] = (c['Keperluan'] === 'Cuti Tahunan') ? 'Cuti' : 'Izin';
+    var pengganti = String(c['Pengganti'] || '').trim();
+    if (pengganti && pengganti !== '-' && mapJadwal[pengganti]) {
+      if (['pagi', 'sore', 'malam'].indexOf(shiftAsli.toLowerCase()) >= 0) {
+        mapJadwal[pengganti][tgl] = shiftAsli;
+      }
+    }
+  });
+
+  // Overlay pergantian shift darurat bulan ini.
+  var swapRows = getShiftSwapRows_(folder, bt);
+  swapRows.forEach(function (g) {
+    var tgl = String(g['TglAngka'] || ekstrakAngkaTanggalDariString(g['Tanggal']));
+    if (!tgl) return;
+    if (mapJadwal[g['Personel Awal']]) mapJadwal[g['Personel Awal']][tgl] = 'Libur';
+    if (mapJadwal[g['Personel Pengganti']]) mapJadwal[g['Personel Pengganti']][tgl] = g['Shift'];
+  });
+
+  // Susun jawaban untuk frontend.
+  var jadwalPerTanggal = {};
+  headers.forEach(function (tgl) { jadwalPerTanggal[tgl] = { pagi: [], sore: [], malam: [] }; });
+  var tabelLengkap = [];
+  var rekapKaryawan = [];
+
+  daftarNama.forEach(function (nama) {
+    var countPagi = 0, countSore = 0, countMalam = 0, countLibur = 0, countCutiIzin = 0, totalJam = 0;
+    headers.forEach(function (tgl) {
+      var sLow = String(mapJadwal[nama][tgl] || '-').toLowerCase();
+      if (sLow === 'pagi') { jadwalPerTanggal[tgl].pagi.push(nama); countPagi++; totalJam += 8; }
+      else if (sLow === 'sore') { jadwalPerTanggal[tgl].sore.push(nama); countSore++; totalJam += 8; }
+      else if (sLow === 'malam') { jadwalPerTanggal[tgl].malam.push(nama); countMalam++; totalJam += 8; }
+      else if (sLow === 'libur') { countLibur++; }
+      else if (sLow === 'cuti' || sLow === 'izin') { countCutiIzin++; }
+    });
+    var rekapCuti = hitungDanSinkronRekapCuti(folder, info.tahun, nama);
+    tabelLengkap.push({ nama: nama, shifts: mapJadwal[nama] });
+    rekapKaryawan.push({
+      nama: nama,
+      pagi: countPagi,
+      sore: countSore,
+      malam: countMalam,
+      libur: countLibur,
+      cutiIzinBulanIni: countCutiIzin,
+      totalJam: totalJam,
+      kuotaCutiTahun: rekapCuti.kuota,
+      cutiTerpakaiTahun: rekapCuti.terpakai,
+      sisaCutiTahun: rekapCuti.sisa
+    });
+  });
+
+  return {
+    success: true,
+    bulanTahun: bt,
+    tahun: String(info.tahun),
+    daftarNama: daftarNama,
+    headers: headers,
+    jadwalPerTanggal: jadwalPerTanggal,
+    tabelLengkap: tabelLengkap,
+    rekapKaryawan: rekapKaryawan,
+    listCutiBulanIni: listCutiBulanIni,
+    listGantiShiftBulanIni: swapRows
+  };
+}
+
+// ============================================================================
+// SIMPAN PENGAJUAN CUTI / IZIN (admin)
+// Disimpan ke spreadsheet "Cuti [Tahun]" dan langsung tampil lewat overlay.
+// ============================================================================
+function simpanPengajuanCuti(payload) {
+  var nama = String(payload.nama || '').trim();
+  var pengganti = String(payload.pengganti || '').trim();
+  var tanggalIso = String(payload.tanggalIso || '').trim();
+  var keperluan = String(payload.keperluan || 'Cuti Tahunan').trim();
+  var keterangan = String(payload.keterangan || '-').trim();
+
+  if (!nama || !tanggalIso) {
+    return { success: false, message: 'Nama personel dan tanggal wajib diisi!' };
+  }
+  if (pengganti && pengganti === nama) {
+    return { success: false, message: 'Personel pengganti tidak boleh sama dengan personel yang cuti/izin!' };
+  }
+
+  var info = formatTanggalIndonesiaLengkap(tanggalIso);
+  var folder = getFolder_().folder;
+
+  if (keperluan === 'Cuti Tahunan') {
+    var rekap = hitungDanSinkronRekapCuti(folder, info.tahunStr, nama);
+    if (rekap.sisa <= 0) {
+      return { success: false, message: 'Gagal: Sisa Cuti Tahunan ' + nama + ' tahun ' + info.tahunStr + ' sudah habis (0 hari).' };
+    }
+  }
+
+  var ss = getOrCreateSpreadsheet_(folder, 'Cuti ' + info.tahunStr,
+    ['Tanggal', 'TglAngka', 'BulanTahun', 'Tahun', 'Nama', 'Pengganti', 'Keperluan', 'Keterangan']);
+  ss.getSheets()[0].appendRow([info.tanggalLengkap, info.tglStr, info.bulanTahun, info.tahunStr, nama, pengganti || '-', keperluan, keterangan]);
+
+  return {
+    success: true,
+    bulanTahunTerdampak: info.bulanTahun,
+    message: keperluan + ' ' + nama + ' (' + info.tanggalLengkap + ') tercatat dan dasbor diperbarui!'
+  };
+}
+
+// ============================================================================
+// SIMPAN PERGANTIAN SHIFT DARURAT (admin)
+// Disimpan ke spreadsheet "Pergantian Shift [Bulan Tahun]".
+// ============================================================================
+function simpanPergantianShift(payload) {
+  var tanggalIso = String(payload.tanggalIso || '').trim();
+  var personelAwal = String(payload.personelAwal || '').trim();
+  var personelPengganti = String(payload.personelPengganti || '').trim();
+  var shift = String(payload.shift || '').trim();
+  var catatan = String(payload.catatan || '').trim();
+
+  if (!tanggalIso || !personelAwal || !personelPengganti || !catatan) {
+    return { success: false, message: 'Lengkapi semua kolom pergantian shift dan catatan darurat!' };
+  }
+  if (personelAwal === personelPengganti) {
+    return { success: false, message: 'Personel awal dan pengganti tidak boleh orang yang sama!' };
+  }
+
+  var info = formatTanggalIndonesiaLengkap(tanggalIso);
+  var folder = getFolder_().folder;
+  var ss = getOrCreateSpreadsheet_(folder, 'Pergantian Shift ' + info.bulanTahun,
+    ['Tanggal', 'TglAngka', 'BulanTahun', 'Personel Awal', 'Personel Pengganti', 'Shift', 'Catatan']);
+  ss.getSheets()[0].appendRow([info.tanggalLengkap, info.tglStr, info.bulanTahun, personelAwal, personelPengganti, shift, catatan]);
+
+  return {
+    success: true,
+    bulanTahunTerdampak: info.bulanTahun,
+    message: 'Pergantian shift darurat (' + info.tanggalLengkap + ') tercatat dan dasbor diperbarui!'
+  };
+}
+
+// ============================================================================
+// UPDATE SISA CUTI TAHUNAN (admin)
+// Menyimpan kuota awal baru = cuti terpakai + sisa baru, supaya rumus
+// sisa = kuota - terpakai tetap konsisten.
+// ============================================================================
+function updateSisaCutiAdmin(payload) {
+  var tahun = String(payload.tahun || '').trim();
+  var nama = String(payload.nama || '').trim();
+  var sisaBaru = parseInt(payload.sisaCutiBaru, 10);
+
+  if (!tahun || !nama || isNaN(sisaBaru) || sisaBaru < 0) {
+    return { success: false, message: 'Data tidak valid. Pastikan nama personel dan sisa cuti benar (>= 0).' };
+  }
+
+  var folder = getFolder_().folder;
+  var rekap = hitungDanSinkronRekapCuti(folder, tahun, nama);
+  setKuotaAwal_(folder, tahun, nama, rekap.terpakai + sisaBaru);
+
+  return {
+    success: true,
+    message: 'Sisa cuti ' + nama + ' tahun ' + tahun + ' berhasil diperbarui menjadi ' + sisaBaru + ' hari!'
+  };
+}
+
+// ============================================================================
+// UPLOAD FILE XLSX JADWAL BULANAN (admin)
+// Nama file wajib "Bulan Tahun.xlsx", contoh: "November 2026.xlsx".
+// File diubah menjadi Google Spreadsheet bernama "November 2026" di folder data.
+// BUTUH: Advanced Google Service "Drive API" diaktifkan di editor Apps Script
+// (panel Services > Drive API). Tanpa itu, unggahan akan gagal dengan pesan
+// yang jelas — data lama tidak akan rusak.
+// ============================================================================
+function uploadFileXlsx(base64Data, fileName) {
+  var cleanName = String(fileName || '').replace(/\.xlsx$/i, '').trim();
+  var parts = cleanName.split(' ');
+  if (parts.length !== 2 || isNaN(parseInt(parts[1], 10))) {
+    return { success: false, message: 'Format nama file wajib "Bulan Tahun.xlsx" (Contoh: November 2026.xlsx)' };
+  }
+  if (!base64Data) {
+    return { success: false, message: 'Data file kosong. Pilih ulang file .xlsx-nya.' };
+  }
+
+  var folderInfo = getFolder_();
+  var folder = folderInfo.folder;
+  var tempFile = null;
+  try {
+    if (typeof Drive === 'undefined') {
+      return { success: false, message: 'Drive API belum diaktifkan di Apps Script. Buka editor > panel Services (+) > pilih "Drive API" > Add, lalu deploy ulang.' };
+    }
+
+    var blob = Utilities.newBlob(
+      Utilities.base64Decode(base64Data),
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      fileName
+    );
+    tempFile = folder.createFile(blob);
+
+    // Hapus spreadsheet bulan yang sama (kalau ada) supaya tidak ganda.
+    var lama = findSpreadsheetByName_(folder, cleanName);
+    if (lama) {
+      DriveApp.getFileById(lama.getId()).setTrashed(true);
+    }
+
+    var converted = Drive.Files.insert(
+      { title: cleanName, mimeType: MimeType.GOOGLE_SHEETS },
+      tempFile.getBlob(),
+      { convert: true }
+    );
+    var newFile = DriveApp.getFileById(converted.id);
+    folder.addFile(newFile);
+    DriveApp.getRootFolder().removeFile(newFile);
+    tempFile.setTrashed(true);
+    tempFile = null;
+
+    var ss = SpreadsheetApp.openById(converted.id);
+    var parsed = parseMatrixSheet_(ss.getSheets()[0]);
+    return {
+      success: true,
+      message: 'Jadwal ' + cleanName + ' berhasil diunggah dan diproses! (' + parsed.daftarNama.length + ' personel terbaca.)'
+    };
+  } catch (err) {
+    try { if (tempFile) tempFile.setTrashed(true); } catch (e2) { /* abaikan */ }
+    return { success: false, message: 'Gagal memproses file XLSX: ' + err.toString() };
+  }
+}
+
+// ============================================================================
+// BUAT PDF JADWAL BULANAN (unduhan)
+// PDF dibuat dari HTML sederhana, disimpan juga salinannya di folder Drive.
+// ============================================================================
+function generatePdfJadwalBulanan(bulanTahun) {
+  var res = getJadwalBulan(bulanTahun);
+  if (!res.success) return res;
+
+  var html = '<html><head><meta charset="utf-8"><style>'
+    + 'body{font-family:Arial,sans-serif;font-size:11px;color:#0f172a;}'
+    + 'h1{font-size:16px;margin:0 0 4px;} h2{font-size:13px;margin:16px 0 6px;}'
+    + 'p{color:#475569;margin:0 0 12px;}'
+    + 'table{border-collapse:collapse;width:100%;} th,td{border:1px solid #cbd5e1;padding:4px 6px;text-align:left;}'
+    + 'th{background:#0f172a;color:#fbbf24;} .nama{font-weight:bold;white-space:nowrap;}'
+    + '</style></head><body>'
+    + '<h1>Jadwal Piket Keseluruhan Bulanan ' + res.bulanTahun + '</h1>'
+    + '<p>Sistem Informasi Jadwal Shift dan Cuti — dibuat ' + new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB</p>'
+    + '<table><tr><th>Nama Personel</th>';
+  res.headers.forEach(function (tgl) { html += '<th style="text-align:center;">' + tgl + '</th>'; });
+  html += '</tr>';
+  res.tabelLengkap.forEach(function (row) {
+    html += '<tr><td class="nama">' + row.nama + '</td>';
+    res.headers.forEach(function (tgl) { html += '<td style="text-align:center;">' + (row.shifts[tgl] || '-') + '</td>'; });
+    html += '</tr>';
+  });
+  html += '</table>';
+
+  html += '<h2>Keterangan Cuti dan Izin</h2>';
+  if (res.listCutiBulanIni.length) {
+    html += '<table><tr><th>Tanggal</th><th>Nama</th><th>Pengganti</th><th>Keperluan</th><th>Keterangan</th></tr>';
+    res.listCutiBulanIni.forEach(function (c) {
+      html += '<tr><td>' + c.tanggal + '</td><td>' + c.nama + '</td><td>' + c.pengganti + '</td><td>' + c.keperluan + '</td><td>' + c.keterangan + '</td></tr>';
+    });
+    html += '</table>';
+  } else {
+    html += '<p>Tidak ada catatan cuti/izin pada ' + res.bulanTahun + '.</p>';
+  }
+
+  html += '<h2>Catatan Pergantian Shift Darurat</h2>';
+  if (res.listGantiShiftBulanIni.length) {
+    html += '<table><tr><th>Tanggal</th><th>Diganti</th><th>Pengganti</th><th>Shift</th><th>Catatan</th></tr>';
+    res.listGantiShiftBulanIni.forEach(function (g) {
+      html += '<tr><td>' + g.tanggal + '</td><td>' + g.personelAwal + '</td><td>' + g.personelPengganti + '</td><td>' + g.shift + '</td><td>' + g.catatan + '</td></tr>';
+    });
+    html += '</table>';
+  } else {
+    html += '<p>Tidak ada pergantian shift darurat pada ' + res.bulanTahun + '.</p>';
+  }
+  html += '</body></html>';
+
+  var fileName = 'Jadwal Shift ' + res.bulanTahun + '.pdf';
+  var pdfBlob = HtmlService.createHtmlOutput(html).getAs(MimeType.PDF).setName(fileName);
+  var folder = getFolder_().folder;
+  folder.createFile(pdfBlob);
+
+  return {
+    success: true,
+    base64Pdf: Utilities.base64Encode(pdfBlob.getBytes()),
+    fileName: fileName,
+    message: 'File PDF berhasil dibuat! Salinannya juga tersimpan di folder Drive.'
+  };
+}
+
+// ============================================================================
+// UJI SETUP (jalankan manual dari editor: pilih testBackend_ > Run)
+// Cek folder data bisa dibuka, lalu tulis hasilnya ke log editor (View > Logs).
+// ============================================================================
+function testBackend_() {
+  var folderInfo = getFolder_();
+  Logger.log('Folder data: ' + folderInfo.folder.getName() + ' (ID: ' + folderInfo.id + ', baru dibuat: ' + folderInfo.dibuatBaru + ')');
+  var loginOk = loginAdmin(getConfigValue_('ADMIN_USER'), getConfigValue_('ADMIN_PASS'));
+  Logger.log('Login admin dengan kredensial tersimpan: ' + (loginOk.success ? 'BERHASIL' : 'GAGAL — ' + loginOk.message));
+  Logger.log('Kuota cuti default: ' + CONFIG.KUOTA_CUTI_DEFAULT + ' hari.');
+  Logger.log('Selesai. Kalau semua di atas benar, deploy sebagai Web App.');
+}
+generatePdfJadwalBulanan)`;
+
+    // =========================================================================
+    // DATA DEMO LOKAL (BERJALAN OTOMATIS JIKA URL GAS BELUM DIISI)
+    // =========================================================================
+    function getDefaultDemoState() {
+      const personel = [
+        "Budi Santoso", "Andi Pratama", "Rizky Ramadhan", "Dedi Kurniawan",
+        "Hendra Wijaya", "Fajar Nugroho", "Agus Setiawan", "Dimas Saputra"
+      ];
+      const pola = [
+        ["Pagi","Pagi","Sore","Sore","Malam","Malam","Libur","Libur"],
+        ["Sore","Sore","Malam","Malam","Libur","Libur","Pagi","Pagi"],
+        ["Malam","Malam","Libur","Libur","Pagi","Pagi","Sore","Sore"],
+        ["Libur","Libur","Pagi","Pagi","Sore","Sore","Malam","Malam"],
+        ["Pagi","Sore","Malam","Libur","Pagi","Sore","Malam","Libur"],
+        ["Sore","Malam","Libur","Pagi","Sore","Malam","Libur","Pagi"],
+        ["Malam","Libur","Pagi","Sore","Malam","Libur","Pagi","Sore"],
+        ["Libur","Pagi","Sore","Malam","Libur","Pagi","Sore","Malam"]
+      ];
+      let baseMatrix = {};
+      personel.forEach((nama, idx) => {
+        baseMatrix[nama] = {};
+        for (let d = 1; d <= 31; d++) {
+          baseMatrix[nama][String(d)] = pola[idx][(d - 1) % 8];
+        }
+      });
+
+      return {
+        personel: personel,
+        baseMatrix: baseMatrix,
+        cutiLogs: [
+          {
+            tahun: "2026",
+            bulanTahun: "November 2026",
+            tanggal: "Rabu, 18 November 2026",
+            tglAngka: "18",
+            nama: "Budi Santoso",
+            pengganti: "Dedi Kurniawan",
+            keperluan: "Cuti Tahunan",
+            keterangan: "Keperluan keluarga di luar kota"
+          }
+        ],
+        shiftLogs: [
+          {
+            bulanTahun: "November 2026",
+            tanggal: "Kamis, 19 November 2026",
+            tglAngka: "19",
+            personelAwal: "Andi Pratama",
+            personelPengganti: "Fajar Nugroho",
+            shift: "Pagi",
+            catatan: "Tukar jaga mendadak (demam)"
+          }
+        ],
+        kuotaOverrides: {} // { "2026|Budi Santoso": 11 }
+      };
+    }
+
+    function loadDemoDb() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_DEMO_DB);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      const init = getDefaultDemoState();
+      localStorage.setItem(STORAGE_KEY_DEMO_DB, JSON.stringify(init));
+      return init;
+    }
+
+    function saveDemoDb(db) {
+      localStorage.setItem(STORAGE_KEY_DEMO_DB, JSON.stringify(db));
+    }
+
+    function formatIsoToIndo(isoDateStr) {
+      const parts = isoDateStr.split('-');
+      const tahun = parseInt(parts[0], 10);
+      const bulanIdx = parseInt(parts[1], 10) - 1;
+      const tgl = parseInt(parts[2], 10);
+      const dateObj = new Date(tahun, bulanIdx, tgl);
+      const hariNama = NAMA_HARI[dateObj.getDay()];
+      const bulanNama = NAMA_BULAN[bulanIdx];
+      return {
+        tanggalLengkap: `${hariNama}, ${tgl} ${bulanNama} ${tahun}`,
+        tahunStr: String(tahun),
+        bulanNama: bulanNama,
+        tglStr: String(tgl),
+        bulanTahun: `${bulanNama} ${tahun}`
+      };
+    }
+
+    // Simulasi Backend Engine di Browser (Mencerminkan Logika Code.gs Asli)
+    function runDemoBackend(action, payload) {
+      const db = loadDemoDb();
+
+      if (action === 'loginAdmin') {
+        if (payload.username === 'admin' && payload.password === 'admin123') {
+          return { success: true, token: 'demo-token-' + Date.now() };
+        }
+        return { success: false, message: 'Username atau Password Admin salah! (Demo: admin / admin123)' };
+      }
+
+      if (action === 'uploadFileXlsx') {
+        const cleanName = payload.fileName.replace(/\.xlsx$/i, '').trim();
+        const parts = cleanName.split(' ');
+        if (parts.length !== 2 || isNaN(parts[1])) {
+          return { success: false, message: 'Format nama file wajib "Bulan Tahun.xlsx" (Contoh: November 2026.xlsx)' };
+        }
+        return { success: true, message: `[Mode Demo] Jadwal ${cleanName} berhasil disimulasikan & diproses!` };
+      }
+
+      if (action === 'simpanPengajuanCuti') {
+        if (payload.pengganti && payload.nama === payload.pengganti) {
+          return { success: false, message: 'Personel pengganti tidak boleh sama dengan personel yang cuti/izin!' };
+        }
+        const infoTgl = formatIsoToIndo(payload.tanggalIso);
+        const terpakai = db.cutiLogs.filter(c => c.tahun === infoTgl.tahunStr && c.nama === payload.nama && c.keperluan === 'Cuti Tahunan').length;
+        const overrideKey = `${infoTgl.tahunStr}|${payload.nama}`;
+        const kuotaAwal = db.kuotaOverrides[overrideKey] !== undefined ? db.kuotaOverrides[overrideKey] : 12;
+        if (payload.keperluan === 'Cuti Tahunan' && (kuotaAwal - terpakai) <= 0) {
+          return { success: false, message: `Gagal: Sisa Cuti Tahunan ${payload.nama} tahun ${infoTgl.tahunStr} sudah habis (0 hari).` };
+        }
+
+        db.cutiLogs.push({
+          tahun: infoTgl.tahunStr,
+          bulanTahun: infoTgl.bulanTahun,
+          tanggal: infoTgl.tanggalLengkap,
+          tglAngka: infoTgl.tglStr,
+          nama: payload.nama,
+          pengganti: payload.pengganti ? payload.pengganti.trim() : '-',
+          keperluan: payload.keperluan,
+          keterangan: payload.keterangan || '-'
+        });
+        saveDemoDb(db);
+        return {
+          success: true,
+          bulanTahunTerdampak: infoTgl.bulanTahun,
+          message: `${payload.keperluan} ${payload.nama} (${infoTgl.tanggalLengkap}) tercatat & dasbor diperbarui!`
+        };
+      }
+
+      if (action === 'simpanPergantianShift') {
+        if (payload.personelAwal === payload.personelPengganti) {
+          return { success: false, message: 'Personel awal dan pengganti tidak boleh orang yang sama!' };
+        }
+        const infoTgl = formatIsoToIndo(payload.tanggalIso);
+        db.shiftLogs.push({
+          bulanTahun: infoTgl.bulanTahun,
+          tanggal: infoTgl.tanggalLengkap,
+          tglAngka: infoTgl.tglStr,
+          personelAwal: payload.personelAwal,
+          personelPengganti: payload.personelPengganti,
+          shift: payload.shift,
+          catatan: payload.catatan
+        });
+        saveDemoDb(db);
+        return {
+          success: true,
+          bulanTahunTerdampak: infoTgl.bulanTahun,
+          message: `Pergantian shift darurat (${infoTgl.tanggalLengkap}) tercatat & dasbor diperbarui!`
+        };
+      }
+
+      if (action === 'updateSisaCutiAdmin') {
+        const sisaBaru = parseInt(payload.sisaCutiBaru, 10);
+        if (!payload.tahun || !payload.nama || isNaN(sisaBaru) || sisaBaru < 0) {
+          return { success: false, message: 'Data tidak valid. Pastikan nama personel dan sisa cuti benar (>= 0).' };
+        }
+        const terpakai = db.cutiLogs.filter(c => c.tahun === String(payload.tahun) && c.nama === payload.nama && c.keperluan === 'Cuti Tahunan').length;
+        db.kuotaOverrides[`${payload.tahun}|${payload.nama}`] = terpakai + sisaBaru;
+        saveDemoDb(db);
+        return {
+          success: true,
+          message: `Sisa cuti ${payload.nama} tahun ${payload.tahun} berhasil diperbarui menjadi ${sisaBaru} hari!`
+        };
+      }
+
+      if (action === 'getJadwalBulan') {
+        const bulanTahun = payload.bulanTahun;
+        const partsBT = bulanTahun.split(' ');
+        const bulanFilter = partsBT[0];
+        const tahunFilter = partsBT[1] || String(new Date().getFullYear());
+        const bulanIdx = NAMA_BULAN.indexOf(bulanFilter);
+        const daysInMonth = bulanIdx >= 0 ? new Date(parseInt(tahunFilter, 10), bulanIdx + 1, 0).getDate() : 30;
+
+        let headers = [];
+        for (let d = 1; d <= daysInMonth; d++) headers.push(String(d));
+
+        let mapJadwalPersonel = {};
+        db.personel.forEach(nama => {
+          mapJadwalPersonel[nama] = {};
+          headers.forEach(tgl => {
+            mapJadwalPersonel[nama][tgl] = (db.baseMatrix[nama] && db.baseMatrix[nama][tgl]) || 'Libur';
+          });
+        });
+
+        const listCutiBulanIni = db.cutiLogs.filter(c => c.bulanTahun === bulanTahun);
+        listCutiBulanIni.forEach(c => {
+          const tgl = c.tglAngka;
+          if (!tgl || !mapJadwalPersonel[c.nama]) return;
+          const shiftAsli = mapJadwalPersonel[c.nama][tgl] || '';
+          mapJadwalPersonel[c.nama][tgl] = c.keperluan === 'Cuti Tahunan' ? 'Cuti' : 'Izin';
+          if (c.pengganti && c.pengganti !== '-' && mapJadwalPersonel[c.pengganti]) {
+            if (['pagi', 'sore', 'malam'].includes(shiftAsli.toLowerCase())) {
+              mapJadwalPersonel[c.pengganti][tgl] = shiftAsli;
+            }
+          }
+        });
+
+        const listGantiShiftBulanIni = db.shiftLogs.filter(g => g.bulanTahun === bulanTahun);
+        listGantiShiftBulanIni.forEach(g => {
+          const tgl = g.tglAngka;
+          if (!tgl) return;
+          if (mapJadwalPersonel[g.personelAwal]) mapJadwalPersonel[g.personelAwal][tgl] = 'Libur';
+          if (mapJadwalPersonel[g.personelPengganti]) mapJadwalPersonel[g.personelPengganti][tgl] = g.shift;
+        });
+
+        let jadwalPerTanggal = {};
+        headers.forEach(tgl => { jadwalPerTanggal[tgl] = { pagi: [], sore: [], malam: [] }; });
+
+        let tabelLengkap = [];
+        let rekapKaryawan = [];
+
+        db.personel.forEach(nama => {
+          let countPagi = 0, countSore = 0, countMalam = 0, countLibur = 0, countCutiIzin = 0, totalJam = 0;
+          const shiftsPersonel = mapJadwalPersonel[nama];
+
+          headers.forEach(tgl => {
+            const sLow = (shiftsPersonel[tgl] || '-').toLowerCase();
+            if (sLow === 'pagi') { jadwalPerTanggal[tgl].pagi.push(nama); countPagi++; totalJam += 8; }
+            else if (sLow === 'sore') { jadwalPerTanggal[tgl].sore.push(nama); countSore++; totalJam += 8; }
+            else if (sLow === 'malam') { jadwalPerTanggal[tgl].malam.push(nama); countMalam++; totalJam += 8; }
+            else if (sLow === 'libur') { countLibur++; }
+            else if (sLow === 'cuti' || sLow === 'izin') { countCutiIzin++; }
+          });
+
+          const terpakaiTahun = db.cutiLogs.filter(c => c.tahun === tahunFilter && c.nama === nama && c.keperluan === 'Cuti Tahunan').length;
+          const overrideKey = `${tahunFilter}|${nama}`;
+          const kuotaAwal = db.kuotaOverrides[overrideKey] !== undefined ? db.kuotaOverrides[overrideKey] : 12;
+          const sisaTahun = Math.max(0, kuotaAwal - terpakaiTahun);
+
+          tabelLengkap.push({ nama, shifts: shiftsPersonel });
+          rekapKaryawan.push({
+            nama,
+            pagi: countPagi,
+            sore: countSore,
+            malam: countMalam,
+            libur: countLibur,
+            cutiIzinBulanIni: countCutiIzin,
+            totalJam,
+            kuotaCutiTahun: kuotaAwal,
+            cutiTerpakaiTahun: terpakaiTahun,
+            sisaCutiTahun: sisaTahun
+          });
+        });
+
+        return {
+          success: true,
+          bulanTahun,
+          tahun: tahunFilter,
+          daftarNama: db.personel,
+          headers,
+          jadwalPerTanggal,
+          tabelLengkap,
+          rekapKaryawan,
+          listCutiBulanIni,
+          listGantiShiftBulanIni
+        };
+      }
+
+      return { success: false, message: 'Aksi tidak didukung di mode demo.' };
+    }
+
+    // =========================================================================
+    // CLIENT API ADAPTER (FETCH KE GOOGLE APPS SCRIPT ATAU DEMO LOKAL)
+    // =========================================================================
+    function getGasUrl() {
+      return (localStorage.getItem(STORAGE_KEY_URL) || '').trim();
+    }
+
+    function updateConnectionStatusUI() {
+      const url = getGasUrl();
+      const badge = document.getElementById('statusBadge');
+      const dot = document.getElementById('statusDot');
+      const text = document.getElementById('statusText');
+      const preview = document.getElementById('endpointPreview');
+
+      if (url) {
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        text.textContent = 'Terhubung ke Google Apps Script';
+        preview.textContent = url;
+      } else {
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+        text.textContent = 'Mode Simulasi Lokal (Demo)';
+        preview.textContent = 'Klik tombol di kanan untuk menempel URL Web App /exec Anda';
+      }
+    }
+
+    async function callGasApi(method, action, paramsOrBody = {}) {
+      const gasUrl = getGasUrl();
+      if (!gasUrl) {
+        await new Promise(r => setTimeout(r, 150));
+        return runDemoBackend(action, paramsOrBody);
+      }
+
+      try {
+        if (method === 'GET') {
+          const query = new URLSearchParams({ action, ...paramsOrBody }).toString();
+          const res = await fetch(`${gasUrl}?${query}`, { method: 'GET', redirect: 'follow' });
+          return await res.json();
+        } else {
+          // Menggunakan text/plain;charset=utf-8 agar bebas preflight CORS pada Google Apps Script
+          const res = await fetch(gasUrl, {
+            method: 'POST',
+            redirect: 'follow',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action, ...paramsOrBody })
+          });
+          return await res.json();
+        }
+      } catch (err) {
+        return {
+          success: false,
+          message: 'Gagal terhubung ke Google Apps Script: ' + err.message + '. Pastikan deployment "Who has access: Anyone".'
+        };
+      }
+    }
+
+    // =========================================================================
+    // MODAL SETUP BACKEND GAS
+    // =========================================================================
+    function bukaModalSetupGas() {
+      document.getElementById('inputGasUrl').value = getGasUrl();
+      document.getElementById('textareaKodeGas').value = KODE_BACKEND_GAS;
+      document.getElementById('modalSetupGas').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function tutupModalSetupGas() {
+      document.getElementById('modalSetupGas').classList.add('hidden');
+    }
+
+    function simpanKonfigurasiGas() {
+      const val = document.getElementById('inputGasUrl').value.trim();
+      if (val && !val.startsWith('https://script.google.com/')) {
+        return showToast('URL harus diawali https://script.google.com/macros/s/.../exec');
+      }
+      if (val) {
+        localStorage.setItem(STORAGE_KEY_URL, val);
+        showToast('URL Google Apps Script disimpan! Memuat ulang data dari server...');
+      } else {
+        localStorage.removeItem(STORAGE_KEY_URL);
+        showToast('Beralih ke Mode Simulasi Lokal (Demo).');
+      }
+      updateConnectionStatusUI();
+      tutupModalSetupGas();
+      refreshSeluruhDasborSetelahPerubahan();
+    }
+
+    function resetKeModeDemo() {
+      localStorage.removeItem(STORAGE_KEY_URL);
+      document.getElementById('inputGasUrl').value = '';
+      updateConnectionStatusUI();
+      tutupModalSetupGas();
+      refreshSeluruhDasborSetelahPerubahan();
+      showToast('Mode Simulasi Lokal (Demo) diaktifkan.');
+    }
+
+    function salinKodeBackendGas() {
+      const textarea = document.getElementById('textareaKodeGas');
+      textarea.select();
+      textarea.setSelectionRange(0, 99999);
+      document.execCommand('copy');
+      showToast('Kode Backend Code.gs berhasil disalin ke clipboard!');
+    }
+
+    // =========================================================================
+    // JAM LIVE, TOAST & INISIALISASI DOM
+    // =========================================================================
+    function updateLiveClock() {
+      const now = new Date();
+      const options = { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
+      document.getElementById("liveClock").textContent = now.toLocaleDateString('id-ID', options) + " WIB";
+    }
+
+    let toastTimeout;
+    function showToast(message) {
+      const toast = document.getElementById("toastNotification");
+      document.getElementById("toastMessage").textContent = message;
+      toast.classList.remove("hidden");
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => toast.classList.add("hidden"), 4500);
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      lucide.createIcons();
+      updateConnectionStatusUI();
+      updateLiveClock();
+      setInterval(updateLiveClock, 1000);
+
+      const now = new Date();
+      const hariSekarang = NAMA_HARI[now.getDay()];
+      const tglSekarang = String(now.getDate());
+      const bulanSekarang = NAMA_BULAN[now.getMonth()];
+      const tahunSekarang = now.getFullYear();
+
+      infoHariIniGlobal = {
+        tgl: tglSekarang,
+        bulan: bulanSekarang,
+        tahun: String(tahunSekarang),
+        key: `${bulanSekarang} ${tahunSekarang}`
+      };
+
+      document.getElementById('labelHariIni').innerHTML = `<i data-lucide="calendar" class="w-4 h-4"></i><span>${hariSekarang}, ${tglSekarang} ${bulanSekarang} ${tahunSekarang}</span>`;
+      lucide.createIcons();
+
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      const isoToday = `${yyyy}-${mm}-${dd}`;
+
+      document.getElementById('inputCariTanggal').value = isoToday;
+      document.getElementById('cutiTanggal').value = isoToday;
+      document.getElementById('gantiTanggal').value = isoToday;
+
+      isiDropdownWaktu('pilihBulanTabel', 'pilihTahunTabel', bulanSekarang, tahunSekarang);
+      isiDropdownWaktu('pilihBulanRekap', 'pilihTahunRekap', bulanSekarang, tahunSekarang);
+
+      updateJudulBulananDinamis(infoHariIniGlobal.key);
+
+      const selEditTahun = document.getElementById('editCutiTahun');
+      for (let y = tahunSekarang - 1; y <= tahunSekarang + 2; y++) {
+        let opt = new Option(y, y);
+        if (y === tahunSekarang) opt.selected = true;
+        selEditTahun.add(opt);
+      }
+
+      if (sessionStorage.getItem('isAdmin') === 'true') {
+        tampilkanModeAdmin(true);
+      }
+
+      fetchDataBulan(infoHariIniGlobal.key, (res) => {
+        if (res && res.daftarNama && res.daftarNama.length > 0) {
+          isiDropdownPersonelAdmin(res.daftarNama);
+        }
+        renderHariIni(res, tglSekarang);
+        renderSearchHasil(res, tglSekarang);
+        renderTabelKeseluruhan(res);
+        renderRekapDanChart(res);
+      });
+    });
+
+    function updateJudulBulananDinamis(bulanTahun) {
+      document.getElementById('judulJadwalKeseluruhan').textContent = `Jadwal Piket Keseluruhan Bulanan ${bulanTahun}`;
+      document.getElementById('judulKetCuti').textContent = `Keterangan Cuti & Izin ${bulanTahun}`;
+      document.getElementById('judulKetGantiShift').textContent = `Catatan Pergantian Shift Darurat ${bulanTahun}`;
+    }
+
+    function isiDropdownWaktu(idBulan, idTahun, defaultBulan, defaultTahun) {
+      const selBulan = document.getElementById(idBulan);
+      const selTahun = document.getElementById(idTahun);
+
+      NAMA_BULAN.forEach(b => {
+        let opt = new Option(b, b);
+        if (b === defaultBulan) opt.selected = true;
+        selBulan.add(opt);
+      });
+
+      for (let y = defaultTahun - 2; y <= defaultTahun + 2; y++) {
+        let opt = new Option(y, y);
+        if (y === defaultTahun) opt.selected = true;
+        selTahun.add(opt);
+      }
+    }
+
+    function isiDropdownPersonelAdmin(listNama, targetIds) {
+      daftarPersonelGlobal = listNama;
+      const ids = targetIds || ['cutiNama', 'cutiPengganti', 'gantiPersonelAwal', 'gantiPersonelPengganti', 'editCutiNama'];
+      ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const placeholder = id === 'cutiPengganti' ? '-- Tanpa Pengganti / Pilih --' : '-- Pilih Nama Personel --';
+        el.innerHTML = `<option value="">${placeholder}</option>`;
+        listNama.forEach(nama => {
+          el.add(new Option(nama, nama));
+        });
+      });
+    }
+
+    function sinkronNamaDariTanggal(isoDate, targetIds) {
+      if (!isoDate) return;
+      const parts = isoDate.split('-');
+      const tahun = parts[0];
+      const bulan = NAMA_BULAN[parseInt(parts[1], 10) - 1];
+      const key = `${bulan} ${tahun}`;
+
+      fetchDataBulan(key, (res) => {
+        if (res && res.daftarNama && res.daftarNama.length > 0) {
+          isiDropdownPersonelAdmin(res.daftarNama, targetIds);
+        } else if (daftarPersonelGlobal.length > 0) {
+          isiDropdownPersonelAdmin(daftarPersonelGlobal, targetIds);
+        }
+      });
+    }
+
+    async function fetchDataBulan(bulanTahun, callback) {
+      if (cacheBulan[bulanTahun]) {
+        callback(cacheBulan[bulanTahun]);
+        return;
+      }
+      const res = await callGasApi('GET', 'getJadwalBulan', { bulanTahun });
+      if (res && res.success) {
+        cacheBulan[bulanTahun] = res;
+      }
+      callback(res);
+    }
+
+    function refreshSeluruhDasborSetelahPerubahan() {
+      cacheBulan = {};
+
+      fetchDataBulan(infoHariIniGlobal.key, (resToday) => {
+        if (resToday && resToday.daftarNama && resToday.daftarNama.length > 0) {
+          isiDropdownPersonelAdmin(resToday.daftarNama);
+        }
+        renderHariIni(resToday, infoHariIniGlobal.tgl);
+      });
+
+      const valCari = document.getElementById('inputCariTanggal').value;
+      if (valCari) {
+        const parts = valCari.split('-');
+        const tglCari = String(parseInt(parts[2], 10));
+        const keyCari = `${NAMA_BULAN[parseInt(parts[1], 10) - 1]} ${parts[0]}`;
+        fetchDataBulan(keyCari, (resCari) => {
+          renderSearchHasil(resCari, tglCari);
+        });
+      }
+
+      loadJadwalKeseluruhan();
+      loadRekapDanGrafik();
+    }
+
+    // =========================================================================
+    // PANEL ADMIN TOGGLE & ACTIONS
+    // =========================================================================
+    async function prosesLogin() {
+      const u = document.getElementById('adminUser').value.trim();
+      const p = document.getElementById('adminPass').value.trim();
+      if (!u || !p) return showToast('Masukkan username dan password admin.');
+
+      const btn = document.getElementById('btnLogin');
+      btn.disabled = true;
+      btn.textContent = '...';
+
+      const res = await callGasApi('POST', 'loginAdmin', { username: u, password: p });
+      btn.disabled = false;
+      btn.textContent = 'Login';
+
+      if (res.success) {
+        sessionStorage.setItem('isAdmin', 'true');
+        tampilkanModeAdmin(true);
+        showToast('Login admin berhasil.');
+      } else {
+        showToast(res.message || 'Login gagal.');
+      }
+    }
+
+    function prosesLogout() {
+      sessionStorage.removeItem('isAdmin');
+      tampilkanModeAdmin(false);
+      tutupSemuaPanelAdmin();
+      showToast('Logout berhasil.');
+    }
+
+    function tampilkanModeAdmin(isAdmin) {
+      document.getElementById('loginBox').classList.toggle('hidden', isAdmin);
+      document.getElementById('loggedInBox').classList.toggle('hidden', !isAdmin);
+      document.getElementById('loggedInBox').classList.toggle('flex', isAdmin);
+      document.getElementById('adminToolsBar').classList.toggle('hidden', !isAdmin);
+      document.getElementById('adminToolsBar').classList.toggle('flex', isAdmin);
+    }
+
+    function togglePanelAdmin(panelId) {
+      const wrapper = document.getElementById('adminPanelsWrapper');
+      const panels = ['panelFormCuti', 'panelGantiShift', 'panelEditSisaCuti'];
+
+      wrapper.classList.remove('hidden');
+      panels.forEach(id => {
+        const el = document.getElementById(id);
+        if (id === panelId) {
+          el.classList.toggle('hidden');
+        } else {
+          el.classList.add('hidden');
+        }
+      });
+
+      const anyOpen = panels.some(id => !document.getElementById(id).classList.contains('hidden'));
+      if (!anyOpen) wrapper.classList.add('hidden');
+    }
+
+    function tutupSemuaPanelAdmin() {
+      document.getElementById('adminPanelsWrapper').classList.add('hidden');
+      ['panelFormCuti', 'panelGantiShift', 'panelEditSisaCuti'].forEach(id => {
+        document.getElementById(id).classList.add('hidden');
+      });
+    }
+
+    function prosesUpload() {
+      const fileInput = document.getElementById('fileInput');
+      if (fileInput.files.length === 0) return showToast('Pilih file .xlsx terlebih dahulu!');
+      const file = fileInput.files[0];
+      const btn = document.getElementById('btnUpload');
+      btn.disabled = true;
+      btn.innerHTML = `<span>Mengunggah...</span>`;
+
+      const reader = new FileReader();
+      reader.onload = async function(e) {
+        const base64Data = e.target.result.split(',')[1];
+        const res = await callGasApi('POST', 'uploadFileXlsx', { base64Data, fileName: file.name });
+        btn.disabled = false;
+        btn.innerHTML = `<i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i><span>Upload XLSX</span>`;
+        lucide.createIcons();
+        showToast(res.message);
+        if (res.success) {
+          fileInput.value = '';
+          refreshSeluruhDasborSetelahPerubahan();
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function submitFormCuti() {
+      const nama = document.getElementById('cutiNama').value;
+      const pengganti = document.getElementById('cutiPengganti').value;
+      const tanggalIso = document.getElementById('cutiTanggal').value;
+      const keperluan = document.getElementById('cutiKeperluan').value;
+      const keterangan = document.getElementById('cutiKeterangan').value;
+
+      if (!nama || !tanggalIso) return showToast('Nama personel dan tanggal wajib diisi!');
+
+      const btn = document.getElementById('btnSimpanCuti');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+
+      const res = await callGasApi('POST', 'simpanPengajuanCuti', {
+        payload: { nama, pengganti, tanggalIso, keperluan, keterangan }
+      });
+      btn.disabled = false;
+      btn.textContent = 'Simpan Data Cuti';
+      showToast(res.message);
+      if (res.success) {
+        document.getElementById('cutiKeterangan').value = '';
+        refreshSeluruhDasborSetelahPerubahan();
+      }
+    }
+
+    async function submitGantiShift() {
+      const tanggalIso = document.getElementById('gantiTanggal').value;
+      const personelAwal = document.getElementById('gantiPersonelAwal').value;
+      const personelPengganti = document.getElementById('gantiPersonelPengganti').value;
+      const shift = document.getElementById('gantiShiftJenis').value;
+      const catatan = document.getElementById('gantiCatatan').value;
+
+      if (!tanggalIso || !personelAwal || !personelPengganti || !catatan) {
+        return showToast('Lengkapi semua kolom pergantian shift & catatan darurat!');
+      }
+
+      const btn = document.getElementById('btnSimpanGantiShift');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+
+      const res = await callGasApi('POST', 'simpanPergantianShift', {
+        payload: { tanggalIso, personelAwal, personelPengganti, shift, catatan }
+      });
+      btn.disabled = false;
+      btn.textContent = 'Simpan Perubahan';
+      showToast(res.message);
+      if (res.success) {
+        document.getElementById('gantiCatatan').value = '';
+        refreshSeluruhDasborSetelahPerubahan();
+      }
+    }
+
+    async function submitEditSisaCuti() {
+      const tahun = document.getElementById('editCutiTahun').value;
+      const nama = document.getElementById('editCutiNama').value;
+      const sisaCutiBaru = document.getElementById('editCutiSisaBaru').value;
+      const catatan = document.getElementById('editCutiCatatan').value;
+
+      if (!nama || sisaCutiBaru === '') {
+        return showToast('Pilih nama personel dan isi jumlah sisa cuti baru!');
+      }
+
+      const btn = document.getElementById('btnSimpanEditCuti');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+
+      const res = await callGasApi('POST', 'updateSisaCutiAdmin', {
+        payload: { tahun, nama, sisaCutiBaru, catatan }
+      });
+      btn.disabled = false;
+      btn.textContent = 'Update Sisa Cuti';
+      showToast(res.message);
+      if (res.success) {
+        document.getElementById('editCutiCatatan').value = '';
+        cacheBulan = {};
+        loadRekapDanGrafik();
+      }
+    }
+
+    // =========================================================================
+    // RENDER HARI INI & PENCARIAN TANGGAL
+    // =========================================================================
+    function renderHariIni(res, tgl) {
+      if (!res || !res.success || !res.jadwalPerTanggal[tgl]) {
+        ['todayPagi', 'todaySore', 'todayMalam'].forEach(id => {
+          document.getElementById(id).innerHTML = `<li class="text-slate-400 text-xs italic">Belum ada jadwal</li>`;
+        });
+        return;
+      }
+      const d = res.jadwalPerTanggal[tgl];
+      isiListHeader('todayPagi', d.pagi, 'text-amber-400');
+      isiListHeader('todaySore', d.sore, 'text-sky-400');
+      isiListHeader('todayMalam', d.malam, 'text-indigo-400');
+    }
+
+    function isiListHeader(id, list, color) {
+      const ul = document.getElementById(id);
+      if (!list || list.length === 0) {
+        ul.innerHTML = `<li class="text-slate-400 text-xs italic">Kosong</li>`;
+        return;
+      }
+      ul.innerHTML = list.map(n => `<li class="flex items-center gap-2 font-medium text-white"><span class="w-1.5 h-1.5 rounded-full bg-current ${color}"></span><span>${n}</span></li>`).join('');
+    }
+
+    function cariJadwalTanggal() {
+      const val = document.getElementById('inputCariTanggal').value;
+      if (!val) return showToast('Pilih tanggal terlebih dahulu!');
+      const parts = val.split('-');
+      const tahun = parts[0];
+      const bulan = NAMA_BULAN[parseInt(parts[1], 10) - 1];
+      const tgl = String(parseInt(parts[2], 10));
+
+      ['searchPagi', 'searchSore', 'searchMalam'].forEach(id => {
+        document.getElementById(id).innerHTML = `<li class="text-slate-400 text-xs italic">Mencari...</li>`;
+      });
+
+      fetchDataBulan(`${bulan} ${tahun}`, (res) => renderSearchHasil(res, tgl));
+    }
+
+    function renderSearchHasil(res, tgl) {
+      if (!res || !res.success || !res.jadwalPerTanggal[tgl]) {
+        ['searchPagi', 'searchSore', 'searchMalam'].forEach(id => {
+          document.getElementById(id).innerHTML = `<li class="text-rose-500 text-xs italic">Data tidak ditemukan</li>`;
+        });
+        return;
+      }
+      const d = res.jadwalPerTanggal[tgl];
+      isiListSearch('searchPagi', d.pagi, 'text-amber-600');
+      isiListSearch('searchSore', d.sore, 'text-sky-600');
+      isiListSearch('searchMalam', d.malam, 'text-indigo-600');
+    }
+
+    function isiListSearch(id, list, color) {
+      const ul = document.getElementById(id);
+      if (!list || list.length === 0) {
+        ul.innerHTML = `<li class="text-slate-400 text-xs italic">Kosong</li>`;
+        return;
+      }
+      ul.innerHTML = list.map(n => `<li class="flex items-center gap-2 font-semibold text-navy-900 bg-white/80 px-2.5 py-1.5 rounded-lg border border-slate-200/60"><i data-lucide="user-check" class="w-3.5 h-3.5 ${color} shrink-0"></i><span>${n}</span></li>`).join('');
+      lucide.createIcons();
+    }
+
+    // =========================================================================
+    // RENDER TABEL BULANAN, KETERANGAN & DOWNLOAD PDF
+    // =========================================================================
+    function loadJadwalKeseluruhan() {
+      const b = document.getElementById('pilihBulanTabel').value;
+      const t = document.getElementById('pilihTahunTabel').value;
+      const bulanTahun = `${b} ${t}`;
+
+      updateJudulBulananDinamis(bulanTahun);
+      document.getElementById('tabelKeseluruhan').innerHTML = `<thead><tr class="bg-slate-100"><th class="py-4 px-4 text-slate-500">Memuat jadwal ${bulanTahun}...</th></tr></thead>`;
+
+      fetchDataBulan(bulanTahun, (res) => {
+        if (res && res.daftarNama && res.daftarNama.length > 0 && daftarPersonelGlobal.length === 0) {
+          isiDropdownPersonelAdmin(res.daftarNama);
+        }
+        renderTabelKeseluruhan(res, bulanTahun);
+      });
+    }
+
+    function renderTabelKeseluruhan(res, bulanTahunOverride) {
+      const tabel = document.getElementById('tabelKeseluruhan');
+      const btnPdf = document.getElementById('btnDownloadPdf');
+      const tbodyCuti = document.getElementById('tbodyKetCuti');
+      const tbodyShift = document.getElementById('tbodyKetGantiShift');
+      const labelBT = bulanTahunOverride || (res && res.bulanTahun) || `${document.getElementById('pilihBulanTabel').value} ${document.getElementById('pilihTahunTabel').value}`;
+
+      updateJudulBulananDinamis(labelBT);
+
+      if (res && res.listCutiBulanIni && res.listCutiBulanIni.length > 0) {
+        tbodyCuti.innerHTML = res.listCutiBulanIni.map(c => `
+          <tr>
+            <td class="py-2 px-3 whitespace-nowrap font-medium text-slate-700">${c.tanggal}</td>
+            <td class="py-2 px-3 font-semibold text-navy-900 whitespace-nowrap">${c.nama}</td>
+            <td class="py-2 px-3 font-medium text-emerald-700 whitespace-nowrap">${c.pengganti}</td>
+            <td class="py-2 px-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-semibold text-[11px]">${c.keperluan}</span></td>
+            <td class="py-2 px-3 text-slate-600">${c.keterangan}</td>
+          </tr>
+        `).join('');
+      } else {
+        tbodyCuti.innerHTML = `<tr><td colspan="5" class="py-3 px-3 text-slate-400 text-center">Tidak ada catatan cuti/izin pada ${labelBT}.</td></tr>`;
+      }
+
+      if (res && res.listGantiShiftBulanIni && res.listGantiShiftBulanIni.length > 0) {
+        tbodyShift.innerHTML = res.listGantiShiftBulanIni.map(g => `
+          <tr>
+            <td class="py-2 px-3 whitespace-nowrap font-medium text-slate-700">${g.tanggal}</td>
+            <td class="py-2 px-3 whitespace-nowrap"><span class="line-through text-slate-400">${g.personelAwal}</span> &rarr; <strong class="text-navy-900">${g.personelPengganti}</strong></td>
+            <td class="py-2 px-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold text-[11px]">${g.shift}</span></td>
+            <td class="py-2 px-3 text-slate-600">${g.catatan}</td>
+          </tr>
+        `).join('');
+      } else {
+        tbodyShift.innerHTML = `<tr><td colspan="4" class="py-3 px-3 text-slate-400 text-center">Tidak ada pergantian shift darurat pada ${labelBT}.</td></tr>`;
+      }
+
+      if (!res || !res.success) {
+        tabel.innerHTML = `<thead><tr class="bg-rose-50"><th class="py-6 px-4 text-center text-rose-600 font-semibold">${res ? res.message : 'Data tidak tersedia'}</th></tr></thead>`;
+        btnPdf.disabled = true;
+        return;
+      }
+
+      btnPdf.disabled = false;
+
+      let thead = `<thead>
+        <tr class="bg-navy-900 text-gold-400 text-[11px] font-bold uppercase tracking-wider">
+          <th colspan="${res.headers.length + 1}" class="py-2 px-4 text-left">
+            Periode Jadwal Shift: ${labelBT}
+          </th>
+        </tr>
+        <tr class="bg-slate-100 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase">
+          <th class="sticky-col bg-slate-100 py-3 px-4 border-r border-slate-200 min-w-[160px]">Nama Personel</th>`;
+      res.headers.forEach(tgl => { thead += `<th class="py-3 px-2.5 text-center min-w-[54px]">${tgl}</th>`; });
+      thead += `</tr></thead>`;
+
+      let tbody = `<tbody class="divide-y divide-slate-100">`;
+      res.tabelLengkap.forEach(row => {
+        tbody += `<tr class="hover:bg-slate-50/90 transition">
+          <td class="sticky-col bg-white py-2.5 px-4 font-semibold text-navy-900 border-r border-slate-200 whitespace-nowrap">${row.nama}</td>`;
+        
+        res.headers.forEach(tgl => {
+          let s = row.shifts[tgl] || '-';
+          let sLow = s.toLowerCase();
+          let badgeStyle = 'bg-slate-100 text-slate-500';
+          
+          if (sLow === 'pagi') badgeStyle = 'bg-amber-100 text-amber-800 border border-amber-200';
+          else if (sLow === 'sore') badgeStyle = 'bg-sky-100 text-sky-800 border border-sky-200';
+          else if (sLow === 'malam') badgeStyle = 'bg-indigo-100 text-indigo-900 border border-indigo-200';
+          else if (sLow === 'libur') badgeStyle = 'bg-rose-50 text-rose-700 border border-rose-200';
+          else if (sLow === 'cuti' || sLow === 'izin') badgeStyle = 'bg-purple-100 text-purple-800 border border-purple-200';
+
+          tbody += `<td class="py-2 px-1.5 text-center"><span class="inline-block w-full py-1 px-1.5 rounded-md text-[11px] font-semibold ${badgeStyle}">${s}</span></td>`;
+        });
+        tbody += `</tr>`;
+      });
+      tbody += `</tbody>`;
+
+      tabel.innerHTML = thead + tbody;
+    }
+
+    async function downloadJadwalPdf() {
+      const b = document.getElementById('pilihBulanTabel').value;
+      const t = document.getElementById('pilihTahunTabel').value;
+      const bulanTahun = `${b} ${t}`;
+      const btn = document.getElementById('btnDownloadPdf');
+
+      // Jika mode demo lokal, gunakan fitur print browser yang sudah diformat bersih
+      if (!getGasUrl()) {
+        showToast('Membuka dialog cetak / Simpan sebagai PDF...');
+        window.print();
+        return;
+      }
+
+      btn.disabled = true;
+      btn.innerHTML = `<span>Membuat PDF...</span>`;
+
+      const res = await callGasApi('POST', 'generatePdfJadwalBulanan', { bulanTahun });
+      btn.disabled = false;
+      btn.innerHTML = `<i data-lucide="file-down" class="w-4 h-4"></i><span>Download PDF + Keterangan</span>`;
+      lucide.createIcons();
+
+      if (!res.success) {
+        showToast(res.message);
+        return;
+      }
+
+      const link = document.createElement('a');
+      link.href = 'data:application/pdf;base64,' + res.base64Pdf;
+      link.download = res.fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast('File PDF + Keterangan berhasil diunduh!');
+    }
+
+    // =========================================================================
+    // RENDER REKAP SHIFT, KUOTA CUTI & GRAFIK JAM KERJA
+    // =========================================================================
+    function loadRekapDanGrafik() {
+      const b = document.getElementById('pilihBulanRekap').value;
+      const t = document.getElementById('pilihTahunRekap').value;
+      document.getElementById('badgeTahunCuti').textContent = `Periode Kuota Cuti: ${t}`;
+      document.getElementById('personnelSummaryGrid').innerHTML = `<div class="col-span-full bg-white rounded-2xl p-6 text-center text-xs text-slate-400 border border-slate-200">Memuat data ${b} ${t}...</div>`;
+      document.getElementById('tbodyJamKerja').innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400">Memuat...</td></tr>`;
+
+      fetchDataBulan(`${b} ${t}`, (res) => renderRekapDanChart(res));
+    }
+
+    function renderRekapDanChart(res) {
+      const grid = document.getElementById('personnelSummaryGrid');
+      const tbodyJam = document.getElementById('tbodyJamKerja');
+
+      if (!res || !res.success) {
+        grid.innerHTML = `<div class="col-span-full bg-rose-50 rounded-2xl p-6 text-center text-xs font-semibold text-rose-600 border border-rose-200">${res ? res.message : 'Data tidak ditemukan'}</div>`;
+        tbodyJam.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-rose-600 text-xs font-semibold">${res ? res.message : 'Data tidak ditemukan'}</td></tr>`;
+        if (chartInstance) chartInstance.destroy();
+        return;
+      }
+
+      document.getElementById('badgeTahunCuti').textContent = `Periode Kuota Cuti: ${res.tahun}`;
+
+      let htmlCards = '';
+      let htmlJam = '';
+      let labels = [];
+      let dataJam = [];
+
+      res.rekapKaryawan.forEach(item => {
+        const totalMasuk = item.pagi + item.sore + item.malam;
+
+        htmlCards += `
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs hover:shadow-md transition flex flex-col justify-between">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl bg-navy-900 text-gold-400 font-bold text-sm flex items-center justify-center shrink-0">
+                ${item.nama.charAt(0).toUpperCase()}
+              </div>
+              <div class="min-w-0">
+                <h3 class="font-bold text-sm text-navy-900 truncate" title="${item.nama}">${item.nama}</h3>
+                <p class="text-xs text-slate-500">${totalMasuk} Hari Masuk • <span class="font-semibold text-navy-800">${item.totalJam} Jam</span></p>
+              </div>
+            </div>
+            <div class="grid grid-cols-4 gap-1.5 mt-4 pt-3 border-t border-slate-100 text-center text-xs">
+              <div class="bg-amber-50 border border-amber-100 rounded-lg py-1.5 px-1">
+                <span class="block text-[10px] font-semibold text-amber-700 uppercase">Pagi</span>
+                <span class="font-bold text-amber-900">${item.pagi}</span>
+              </div>
+              <div class="bg-sky-50 border border-sky-100 rounded-lg py-1.5 px-1">
+                <span class="block text-[10px] font-semibold text-sky-700 uppercase">Sore</span>
+                <span class="font-bold text-sky-900">${item.sore}</span>
+              </div>
+              <div class="bg-indigo-50 border border-indigo-100 rounded-lg py-1.5 px-1">
+                <span class="block text-[10px] font-semibold text-indigo-700 uppercase">Malam</span>
+                <span class="font-bold text-indigo-900">${item.malam}</span>
+              </div>
+              <div class="bg-rose-50 border border-rose-100 rounded-lg py-1.5 px-1">
+                <span class="block text-[10px] font-semibold text-rose-700 uppercase">Libur</span>
+                <span class="font-bold text-rose-800">${item.libur}</span>
+              </div>
+            </div>
+          </div>
+        `;
+
+        htmlJam += `
+          <tr class="hover:bg-slate-50 transition">
+            <td class="py-3 px-3 font-semibold text-navy-900">${item.nama}</td>
+            <td class="py-3 px-2 text-center text-slate-600">${totalMasuk}x</td>
+            <td class="py-3 px-2 text-center font-bold text-amber-600">${item.totalJam} Jam</td>
+            <td class="py-3 px-2 text-center bg-purple-50/40 font-semibold text-purple-800">${item.cutiTerpakaiTahun} Hari</td>
+            <td class="py-3 px-3 text-center bg-emerald-50/40 font-bold text-emerald-700">${item.sisaCutiTahun} / ${item.kuotaCutiTahun} Hari</td>
+          </tr>
+        `;
+
+        labels.push(item.nama);
+        dataJam.push(item.totalJam);
+      });
+
+      grid.innerHTML = htmlCards;
+      tbodyJam.innerHTML = htmlJam;
+
+      const ctx = document.getElementById('chartJamKerja').getContext('2d');
+      if (chartInstance) chartInstance.destroy();
+
+      chartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [{
+            label: `Total Jam Kerja (${res.bulanTahun})`,
+            data: dataJam,
+            backgroundColor: '#0f172a',
+            hoverBackgroundColor: '#f59e0b',
+            borderColor: '#f59e0b',
+            borderWidth: { top: 3, right: 0, bottom: 0, left: 0 },
+            borderRadius: 6,
+            barPercentage: 0.6
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            legend: {
+              display: true,
+              position: 'top',
+              labels: { font: { family: 'Inter', weight: '600', size: 12 }, color: '#0f172a' }
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { family: 'Inter', size: 11 }, color: '#475569' } },
+            y: {
+              beginAtZero: true,
+              grid: { color: '#e2e8f0' },
+              ticks: { font: { family: 'Inter', size: 11 }, color: '#475569' },
+              title: { display: true, text: 'Total Jam Kerja', font: { family: 'Inter', weight: '600', size: 11 }, color: '#0f172a' }
+            }
+          }
+        }
+      });
+    }
+  </script>
+</body>
+</html>

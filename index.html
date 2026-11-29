@@ -38,7 +38,7 @@
   <!-- ===================================================================== -->
   <!-- 0. TOP CONNECTION BAR: STATUS KONEKSI GOOGLE APPS SCRIPT API          -->
   <!-- ===================================================================== -->
-  <div class="bg-slate-900 text-slate-200 border-b border-slate-800 text-xs">
+  <div id="topStatusBar" class="hidden bg-slate-900 text-slate-200 border-b border-slate-800 text-xs">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 flex-wrap">
         <span id="statusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40">
@@ -602,6 +602,10 @@
     ];
     const NAMA_HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
     const STORAGE_KEY_URL = 'GAS_WEB_APP_EXEC_URL';
+    // URL default backend — tertanam supaya semua perangkat langsung terhubung
+    // tanpa harus menempel URL di tiap perangkat. URL di localStorage (kalau ada)
+    // tetap menang atas nilai ini; nilai 'DEMO' berarti paksa mode demo.
+    const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbz11p91NKZ6kTMX0Ro2enLnL3a2k82Bo-dgOBnrEsRH3o9iBDM4wjng3BxknkvIqtHObw/exec';
     const STORAGE_KEY_DEMO_DB = 'SHIFT_APP_DEMO_DB_V1';
 
     let chartInstance = null;
@@ -614,7 +618,7 @@
     // =========================================================================
     const KODE_BACKEND_GAS = `// ============================================================================
 // SISTEM INFORMASI JADWAL SHIFT & CUTI — BACKEND GOOGLE APPS SCRIPT
-// Versi: 1.0.0 — 2026-11-29
+// Versi: 1.1.0 — 2026-11-29 (PDF jadwal: A4 landscape, muat 1 halaman)
 // Cara pakai: lihat PANDUAN-APPS-SCRIPT.md (satu folder dengan file ini).
 //
 // Arsitektur data (semua di Google Drive, di dalam satu folder):
@@ -1206,15 +1210,18 @@ function generatePdfJadwalBulanan(bulanTahun) {
   if (!res.success) return res;
 
   var html = '<html><head><meta charset="utf-8"><style>'
-    + 'body{font-family:Arial,sans-serif;font-size:11px;color:#0f172a;}'
-    + 'h1{font-size:16px;margin:0 0 4px;} h2{font-size:13px;margin:16px 0 6px;}'
-    + 'p{color:#475569;margin:0 0 12px;}'
-    + 'table{border-collapse:collapse;width:100%;} th,td{border:1px solid #cbd5e1;padding:4px 6px;text-align:left;}'
+    + '@page{size:A4 landscape;margin:8mm;}'
+    + 'body{font-family:Arial,sans-serif;font-size:9px;color:#0f172a;margin:0;}'
+    + 'h1{font-size:14px;margin:0 0 2px;} h2{font-size:11px;margin:10px 0 4px;}'
+    + 'p{color:#475569;margin:0 0 8px;}'
+    + 'table{border-collapse:collapse;width:100%;} th,td{border:1px solid #cbd5e1;padding:3px 4px;text-align:left;}'
     + 'th{background:#0f172a;color:#fbbf24;} .nama{font-weight:bold;white-space:nowrap;}'
+    + '*{-webkit-print-color-adjust:exact;print-color-adjust:exact;}'
+    + '.jadwal{table-layout:fixed;} .jadwal th,.jadwal td{padding:2px;font-size:8px;text-align:center;overflow:hidden;} .jadwal th:first-child{width:88px;} .jadwal th:first-child,.jadwal td.nama{text-align:left;}'
     + '</style></head><body>'
     + '<h1>Jadwal Piket Keseluruhan Bulanan ' + res.bulanTahun + '</h1>'
     + '<p>Sistem Informasi Jadwal Shift dan Cuti — dibuat ' + new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB</p>'
-    + '<table><tr><th>Nama Personel</th>';
+    + '<table class="jadwal"><tr><th>Nama Personel</th>';
   res.headers.forEach(function (tgl) { html += '<th style="text-align:center;">' + tgl + '</th>'; });
   html += '</tr>';
   res.tabelLengkap.forEach(function (row) {
@@ -1547,7 +1554,9 @@ generatePdfJadwalBulanan)`;
     // CLIENT API ADAPTER (FETCH KE GOOGLE APPS SCRIPT ATAU DEMO LOKAL)
     // =========================================================================
     function getGasUrl() {
-      return (localStorage.getItem(STORAGE_KEY_URL) || '').trim();
+      const saved = (localStorage.getItem(STORAGE_KEY_URL) || '').trim();
+      if (saved === 'DEMO') return '';
+      return (saved || DEFAULT_GAS_URL || '').trim();
     }
 
     function updateConnectionStatusUI() {
@@ -1627,7 +1636,7 @@ generatePdfJadwalBulanan)`;
         localStorage.setItem(STORAGE_KEY_URL, val);
         showToast('URL Google Apps Script disimpan! Memuat ulang data dari server...');
       } else {
-        localStorage.removeItem(STORAGE_KEY_URL);
+        localStorage.setItem(STORAGE_KEY_URL, 'DEMO');
         showToast('Beralih ke Mode Simulasi Lokal (Demo).');
       }
       updateConnectionStatusUI();
@@ -1636,7 +1645,7 @@ generatePdfJadwalBulanan)`;
     }
 
     function resetKeModeDemo() {
-      localStorage.removeItem(STORAGE_KEY_URL);
+      localStorage.setItem(STORAGE_KEY_URL, 'DEMO');
       document.getElementById('inputGasUrl').value = '';
       updateConnectionStatusUI();
       tutupModalSetupGas();
@@ -1857,6 +1866,7 @@ generatePdfJadwalBulanan)`;
       document.getElementById('adminToolsBar').classList.toggle('flex', isAdmin);
       document.getElementById('btnKonfigurasiGas').classList.toggle('hidden', !isAdmin);
       document.getElementById('btnKonfigurasiGas').classList.toggle('flex', isAdmin);
+      document.getElementById('topStatusBar').classList.toggle('hidden', !isAdmin);
     }
 
     function togglePanelAdmin(panelId) {

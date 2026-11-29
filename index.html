@@ -49,7 +49,7 @@
           Belum terhubung ke URL /exec Google Apps Script
         </span>
       </div>
-      <div class="flex items-center gap-2">
+      <div id="btnKonfigurasiGas" class="hidden items-center gap-2">
         <button onclick="bukaModalSetupGas()" class="inline-flex items-center gap-1.5 bg-navy-800 hover:bg-slate-700 text-gold-400 border border-gold-500/30 font-semibold px-3 py-1 rounded-lg transition cursor-pointer">
           <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i>
           <span>Konfigurasi & Kode Backend GAS</span>
@@ -637,7 +637,7 @@
 var CONFIG = {
   FOLDER_ID: '1iwJKsD8UZTpuZAz6vInv8oEautlve2s6',
   ADMIN_USER: 'admin',
-  ADMIN_PASS: 'Maulana29101990',
+  ADMIN_PASS: 'admin123',
   KUOTA_CUTI_DEFAULT: 12
 };
 
@@ -1604,6 +1604,10 @@ generatePdfJadwalBulanan)`;
     // MODAL SETUP BACKEND GAS
     // =========================================================================
     function bukaModalSetupGas() {
+      if (sessionStorage.getItem('isAdmin') !== 'true') {
+        showToast('Login admin dulu untuk membuka konfigurasi.');
+        return;
+      }
       document.getElementById('inputGasUrl').value = getGasUrl();
       document.getElementById('textareaKodeGas').value = KODE_BACKEND_GAS;
       document.getElementById('modalSetupGas').classList.remove('hidden');
@@ -1851,6 +1855,8 @@ generatePdfJadwalBulanan)`;
       document.getElementById('loggedInBox').classList.toggle('flex', isAdmin);
       document.getElementById('adminToolsBar').classList.toggle('hidden', !isAdmin);
       document.getElementById('adminToolsBar').classList.toggle('flex', isAdmin);
+      document.getElementById('btnKonfigurasiGas').classList.toggle('hidden', !isAdmin);
+      document.getElementById('btnKonfigurasiGas').classList.toggle('flex', isAdmin);
     }
 
     function togglePanelAdmin(panelId) {
